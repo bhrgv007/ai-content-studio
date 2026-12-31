@@ -71,6 +71,174 @@ DEMO_QUIZ_ITEMS = [
 ]
 
 
+_DOMAIN_CURRICULA: Dict[str, Dict[str, Any]] = {
+    "computer_basics": {
+        "keywords": ("computer", "pc", "laptop", "desktop", "keyboard", "mouse", "windows", "internet", "email", "digital literacy"),
+        "title_default": "Computer Basics for Beginners",
+        "objectives": [
+            "Identify core computer hardware (CPU, RAM, storage, monitor, keyboard, mouse) and operating system software.",
+            "Navigate the desktop, create and organize folders, copy/move files, and use essential keyboard shortcuts.",
+            "Browse the web safely, recognize phishing links, manage strong passwords, and send professional emails.",
+        ],
+        "modules": [
+            {
+                "title": "Hardware vs Software Essentials",
+                "duration_min": 10,
+                "summary": "A computer combines physical hardware parts you can touch with software programs that tell the hardware what to do. The CPU acts as the brain processing instructions, RAM holds data you are actively using right now (cleared on power off), and storage (SSD or HDD) saves your files permanently.",
+                "key_points": [
+                    "Input devices (keyboard, mouse, microphone) send instructions into the computer; output devices (monitor, speakers, printer) show results.",
+                    "RAM is fast, temporary working memory; SSD/HDD storage keeps documents and photos saved after shutting down.",
+                    "The Operating System (Windows, macOS, Linux) manages hardware, files, and apps so you can use them easily.",
+                    "Hands-on check: Open your system settings or Task Manager to see how much RAM and storage your device has.",
+                ],
+            },
+            {
+                "title": "Navigating the Desktop, Files, and Folders",
+                "duration_min": 12,
+                "summary": "Keeping files organized saves hours of searching. Files live inside folders (directories) arranged in a hierarchy starting from locations like Documents, Downloads, and Pictures. File extensions (such as .pdf, .docx, .jpg, .xlsx) tell the computer which app opens the file.",
+                "key_points": [
+                    "Right-click (or two-finger tap on a trackpad) opens a context menu to create a new folder, rename, copy, or delete items.",
+                    "Use clear names like '2026-Budget-Report.xlsx' instead of 'final2.xlsx' so files are searchable.",
+                    "Deleting moves a file to the Recycle Bin / Trash first; empty it only when you are sure you no longer need the file.",
+                    "Hands-on check: Create a folder called 'Practice' inside Documents and save a text note inside it.",
+                ],
+            },
+            {
+                "title": "Keyboard Shortcuts and Everyday Typing",
+                "duration_min": 8,
+                "summary": "Keyboard shortcuts let you perform common actions instantly without hunting through menus. On Windows/Linux use Ctrl; on Mac use Command (Cmd).",
+                "key_points": [
+                    "Ctrl+C copies the selected item, Ctrl+X cuts it, and Ctrl+V pastes it.",
+                    "Ctrl+Z undoes your last mistake immediately; Ctrl+S saves your current document.",
+                    "Alt+Tab (Cmd+Tab on Mac) switches quickly between open applications.",
+                    "Hands-on check: Type a sentence in a note app, copy it with Ctrl+C, paste it below with Ctrl+V, then undo with Ctrl+Z.",
+                ],
+            },
+            {
+                "title": "Using the Internet and Web Browsers",
+                "duration_min": 10,
+                "summary": "A web browser (Chrome, Firefox, Edge, Safari) opens websites using addresses called URLs. Tabs let you keep multiple pages open in one window, and bookmarks save trusted sites so you can return quickly.",
+                "key_points": [
+                    "Use the address bar for exact URLs (like https://example.org) and search terms for finding information.",
+                    "Check the padlock icon and full domain name carefully: look out for misspelled look-alike domains.",
+                    "Use Ctrl+T to open a new tab, Ctrl+W to close a tab, and Ctrl+D to bookmark a trusted page.",
+                    "Hands-on check: Open two tabs, bookmark a useful educational site, and close one tab using the shortcut.",
+                ],
+            },
+            {
+                "title": "Email Etiquette and Basic Productivity",
+                "duration_min": 10,
+                "summary": "Email lets you send messages and attach files reliably. A clear subject line, polite greeting, concise body, and proper sign-off make messages easy to read and answer.",
+                "key_points": [
+                    "Use 'To' for primary recipients, 'CC' to keep others informed, and 'BCC' when sending to many people who should not see each other's addresses.",
+                    "Verify attachments are the right file before clicking Send, and mention the attachment in the message text.",
+                    "Never download unexpected executable files (.exe, .zip) from unknown senders.",
+                    "Hands-on check: Draft a sample email with a clear subject line and attach your Practice note.",
+                ],
+            },
+            {
+                "title": "Online Safety, Passwords, and Backups",
+                "duration_min": 10,
+                "summary": "Simple security habits protect your device and personal data. Strong unique passwords, two-factor authentication (2FA), software updates, and regular backups stop most everyday threats.",
+                "key_points": [
+                    "Use a long passphrase (12+ characters) and turn on 2FA for email and banking accounts.",
+                    "Phishing messages create fake urgency ('Act now or account suspended') to steal passwords; verify via the official website directly.",
+                    "Keep your operating system and browser updated so known security holes stay patched.",
+                    "Follow the backup habit: keep an extra copy of critical files on cloud storage or an external drive.",
+                ],
+            },
+        ],
+        "quiz": [
+            {
+                "id": "q1",
+                "question": "Which component holds your currently open apps and data temporarily until the computer turns off?",
+                "options": ["RAM (working memory)", "SSD / Hard drive storage", "Monitor"],
+                "answer": "RAM (working memory)",
+                "rationale": "RAM is fast, temporary memory used for active tasks. SSD/HDD storage keeps files saved permanently.",
+            },
+            {
+                "id": "q2",
+                "question": "Which keyboard shortcut saves your current document quickly on Windows and Linux?",
+                "options": ["Ctrl+S", "Ctrl+X", "Ctrl+W"],
+                "answer": "Ctrl+S",
+                "rationale": "Ctrl+S saves your work. Ctrl+X cuts selected content and Ctrl+W closes the active tab.",
+            },
+            {
+                "id": "q3",
+                "question": "What does the file extension .pdf usually indicate?",
+                "options": ["A fixed-layout document meant to look the same everywhere", "An audio recording", "A system virus"],
+                "answer": "A fixed-layout document meant to look the same everywhere",
+                "rationale": "PDF stands for Portable Document Format and preserves page layout across devices.",
+            },
+            {
+                "id": "q4",
+                "question": "When emailing a large group of people who should not see each other's email addresses, which field should you use?",
+                "options": ["BCC", "CC", "Subject"],
+                "answer": "BCC",
+                "rationale": "BCC (Blind Carbon Copy) hides recipients' addresses from one another.",
+            },
+            {
+                "id": "q5",
+                "question": "An urgent email from an unknown sender says your account will close in 1 hour unless you click a link. What is the safest action?",
+                "options": ["Ignore the link and check the official site directly", "Reply with your password", "Click the link quickly to check"],
+                "answer": "Ignore the link and check the official site directly",
+                "rationale": "Urgent threats asking you to click a link are classic phishing. Always navigate directly to the official site.",
+            },
+        ],
+    },
+    "programming": {
+        "keywords": ("python", "programming", "coding", "javascript", "developer", "software"),
+        "title_default": "Programming Fundamentals",
+        "objectives": [
+            "Store and manipulate values using variables and core data types.",
+            "Control program flow with conditionals and loops.",
+            "Write reusable functions and debug common errors cleanly.",
+        ],
+        "modules": [
+            {"title": "Variables and Data Types", "duration_min": 10, "summary": "Variables name values in memory so programs can reuse and update them. Core types include strings (text), integers/floats (numbers), booleans (True/False), and lists.", "key_points": ["Use clear snake_case names like user_score.", "Check types carefully when mixing text and numbers.", "Hands-on: store a name and age, then print a greeting."]},
+            {"title": "Conditionals and Loops", "duration_min": 12, "summary": "Conditionals (if/elif/else) choose which code runs based on a test. Loops (for, while) repeat work over collections or until a condition changes.", "key_points": ["Always avoid infinite loops by updating loop state.", "Use for-loops to iterate over lists cleanly.", "Hands-on: classify a list of scores as pass (>=60) or review."]},
+            {"title": "Functions and Debugging", "duration_min": 12, "summary": "Functions package logic into named, reusable blocks with inputs (parameters) and outputs (return values). Systematic debugging reads error messages from the bottom up.", "key_points": ["Keep each function focused on one clear job.", "Test edge cases such as empty lists or zero values.", "Hands-on: write a function calculating average score."]},
+        ],
+        "quiz": [
+            {"id": "q1", "question": "Which data type represents True or False?", "options": ["Boolean", "String", "Float"], "answer": "Boolean", "rationale": "Booleans store logical truth values used in conditionals."},
+            {"id": "q2", "question": "Which keyword sends a computed value back from a function?", "options": ["return", "break", "import"], "answer": "return", "rationale": "return exits the function and passes its result to the caller."},
+            {"id": "q3", "question": "What prevents an infinite while loop?", "options": ["Updating the condition inside the loop", "Adding more comments", "Renaming the file"], "answer": "Updating the condition inside the loop", "rationale": "The loop condition must eventually become False to stop."},
+        ],
+    },
+    "cardiac_anatomy": {
+        "keywords": ("heart", "cardiac", "anatomy", "valve", "ventricle", "atrium", "nursing", "aorta"),
+        "title_default": "Cardiac Anatomy and One-Way Blood Flow",
+        "objectives": [
+            "Trace deoxygenated and oxygenated blood through all four heart chambers and great vessels.",
+            "Explain how heart valves maintain one-way flow and prevent backflow.",
+            "Relate left ventricular wall thickness (12 mm vs 4 mm) to systemic pressure.",
+        ],
+        "modules": [
+            {"title": "Chambers and Great Vessels", "duration_min": 10, "summary": "The heart has four chambers driving two circuits: right side pumps deoxygenated blood to the lungs via the pulmonary trunk; left side pumps oxygen-rich blood through the aorta to the body.", "key_points": ["Superior vena cava returns deoxygenated blood to the right atrium.", "Left atrium receives oxygen-rich blood from pulmonary veins.", "Left ventricle ejects blood into the aorta."]},
+            {"title": "Valves and One-Way Flow", "duration_min": 10, "summary": "Four valves ensure blood moves forward only. The mitral (bicuspid) valve sits between the left atrium and left ventricle and snaps shut during ventricular contraction to prevent backflow.", "key_points": ["Valves open when upstream pressure exceeds downstream pressure.", "Mitral valve prevents backflow into the left atrium.", "Dysfunctional valves reduce pumping efficiency."]},
+            {"title": "Wall Thickness and Pressure", "duration_min": 8, "summary": "The left ventricle wall averages ~12 mm thick — roughly three times thicker than the right ventricle (~4 mm) — because systemic circulation requires far higher pressure than pulmonary circulation.", "key_points": ["Right atrium ~2 mm, right ventricle ~4 mm, left atrium ~2 mm, left ventricle ~12 mm.", "Resting adult heart rate ranges from 60 to 100 beats per minute."]},
+        ],
+        "quiz": [
+            {"id": "q1", "question": "Which valve sits between the left atrium and left ventricle?", "options": ["Mitral valve", "Pulmonary valve", "Tricuspid valve"], "answer": "Mitral valve", "rationale": "The mitral (bicuspid) valve prevents backflow into the left atrium."},
+            {"id": "q2", "question": "Why is the left ventricle wall (~12 mm) thicker than the right ventricle wall (~4 mm)?", "options": ["It pumps blood through the entire systemic circulation", "It stores extra oxygen", "It receives blood from the vena cava"], "answer": "It pumps blood through the entire systemic circulation", "rationale": "Systemic circulation requires higher pressure than pulmonary circulation."},
+            {"id": "q3", "question": "Which vessel carries deoxygenated blood from the upper body to the right atrium?", "options": ["Superior vena cava", "Aorta", "Pulmonary vein"], "answer": "Superior vena cava", "rationale": "The superior vena cava returns venous blood from the upper body."},
+        ],
+    },
+}
+
+
+def _match_domain_curriculum(prompt: str) -> Optional[Dict[str, Any]]:
+    low = (prompt or "").lower()
+    best_key = None
+    best_hits = 0
+    for key, data in _DOMAIN_CURRICULA.items():
+        hits = sum(1 for kw in data["keywords"] if kw in low)
+        if hits > best_hits:
+            best_hits = hits
+            best_key = key
+    return _DOMAIN_CURRICULA[best_key] if best_key and best_hits >= 1 else None
+
+
 def _slug(text: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", (text or "course").lower()).strip("-")
     return s[:48] or "course"
@@ -333,7 +501,22 @@ def create_course(
         sentences = [source_text]
 
     modules: List[Dict[str, Any]] = []
-    if mode == "file" and len(sentences) >= modules_count:
+    domain = _match_domain_curriculum(source_text) if mode == "prompt" else None
+    if domain:
+        topic = domain["title_default"] if len(topic) < 12 or topic.lower().startswith("create ") else topic
+        chosen = domain["modules"][:modules_count]
+        for i, dm in enumerate(chosen):
+            modules.append({
+                "id": f"m{i + 1}",
+                "title": f"Module {i + 1}: {dm['title']}",
+                "duration_min": dm["duration_min"],
+                "summary": dm["summary"],
+                "key_points": dm["key_points"],
+            })
+        quiz = domain["quiz"]
+        objectives = domain["objectives"]
+        source_label = f"Prompt ({level}, real curriculum)"
+    elif mode == "file" and len(sentences) >= modules_count:
         chunk_size = max(1, (len(sentences) + modules_count - 1) // modules_count)
         for i in range(modules_count):
             chunk = sentences[i * chunk_size : (i + 1) * chunk_size]
@@ -349,6 +532,12 @@ def create_course(
                     "key_points": [c[:180] for c in chunk[:4]],
                 }
             )
+        quiz = _build_quiz_from_sentences(sentences, topic, count=3)
+        objectives = [
+            f"Explain the core concepts covered in {topic}.",
+            f"Apply structured decision steps from {source_label}.",
+            "Pass the scored LMS mastery quiz at 60% or higher.",
+        ]
     else:
         templates = [
             ("Foundations and Context", f"Introduces the core vocabulary, scope, and purpose of {topic}."),
@@ -373,8 +562,13 @@ def create_course(
                     ],
                 }
             )
+        quiz = _build_quiz_from_sentences(sentences, topic, count=3)
+        objectives = [
+            f"Explain the core concepts covered in {topic}.",
+            f"Apply structured decision steps from {source_label}.",
+            "Pass the scored LMS mastery quiz at 60% or higher.",
+        ]
 
-    quiz = _build_quiz_from_sentences(sentences, topic, count=3)
     cid = f"cw-{_slug(topic)}-{sha256_text(source_text)[:6]}"
     course: Dict[str, Any] = {
         "id": cid,
@@ -386,11 +580,7 @@ def create_course(
         "created_at": now_iso(),
         "passing_score": 60,
         "accessibility": "WCAG 2.1 AA ready (keyboard navigation, semantic headings, aria-live feedback)",
-        "objectives": [
-            f"Explain the core concepts covered in {topic}.",
-            f"Apply structured decision steps from {source_label}.",
-            "Pass the scored LMS mastery quiz at 60% or higher.",
-        ],
+        "objectives": objectives,
         "modules": modules,
         "quiz": quiz,
         "total_duration_min": sum(m["duration_min"] for m in modules) + 5,
@@ -430,18 +620,29 @@ def build_scorm_player_html(course: Dict[str, Any], standard: str = "SCORM 1.2")
   <main class="wrap">
     <header class="card">
       <h1>{html.escape(course['title'])}</h1>
-      <p>Standard: {html.escape(standard)} | Passing score: {course.get('passing_score', 60)}%</p>
+      <p>Standard: {html.escape(standard)} | Duration: {course.get('total_duration_min', 20)} min | Passing score: {course.get('passing_score', 60)}%</p>
+      <div id="progress" style="height:8px;background:#e2e6ee;border:1px solid #1b2230;margin-top:8px"><div id="bar" style="height:100%;width:0%;background:#335cff"></div></div>
     </header>
+    <section class="card" id="obj-section">
+      <h2>Learning Objectives</h2>
+      <ul id="objectives"></ul>
+    </section>
     <section id="modules"></section>
+    <div style="display:flex;gap:8px;margin-bottom:16px">
+      <button type="button" class="btn btn-ghost" id="prev-btn">Previous module</button>
+      <button type="button" class="btn" id="next-btn">Next module</button>
+    </div>
     <section class="card" id="quiz-section">
       <h2>Mastery Quiz</h2>
       <form id="quiz-form"></form>
-      <p id="result" aria-live="polite"></p>
+      <p id="result" aria-live="polite" style="font-weight:800"></p>
+      <div id="rationales"></div>
     </section>
   </main>
   <script>
     const COURSE = {course_json};
     const STD = {json.dumps(standard)};
+    let step = 0;
     function sendLMS(score, status) {{
       const api12 = window.API || (window.parent && window.parent.API);
       const api2004 = window.API_1484_11 || (window.parent && window.parent.API_1484_11);
@@ -458,13 +659,29 @@ def build_scorm_player_html(course: Dict[str, Any], standard: str = "SCORM 1.2")
         api2004.Commit("");
       }}
     }}
+    const objUl = document.getElementById("objectives");
+    (COURSE.objectives || []).forEach(o => {{ const li = document.createElement("li"); li.textContent = o; objUl.appendChild(li); }});
     const mods = document.getElementById("modules");
-    COURSE.modules.forEach((m) => {{
+    const modEls = COURSE.modules.map((m, i) => {{
       const el = document.createElement("article");
       el.className = "card";
-      el.innerHTML = "<h2>" + m.title + "</h2><p>" + m.summary + "</p><ul>" + m.key_points.map(k => "<li>" + k + "</li>").join("") + "</ul>";
+      el.innerHTML = "<h2>" + m.title + " (" + m.duration_min + " min)</h2><p>" + m.summary + "</p><ul>" + m.key_points.map(k => "<li>" + k + "</li>").join("") + "</ul>";
+      el.hidden = i !== 0;
       mods.appendChild(el);
+      return el;
     }});
+    function updateStep() {{
+      modEls.forEach((el, i) => el.hidden = i !== step);
+      document.getElementById("prev-btn").disabled = step === 0;
+      document.getElementById("next-btn").textContent = step === modEls.length - 1 ? "Go to Quiz" : "Next module";
+      document.getElementById("bar").style.width = Math.round(((step + 1) / modEls.length) * 100) + "%";
+    }}
+    document.getElementById("prev-btn").addEventListener("click", () => {{ if (step > 0) {{ step--; updateStep(); }} }});
+    document.getElementById("next-btn").addEventListener("click", () => {{
+      if (step < modEls.length - 1) {{ step++; updateStep(); }}
+      else {{ document.getElementById("quiz-section").scrollIntoView({{ behavior: "smooth" }}); }}
+    }});
+    updateStep();
     const form = document.getElementById("quiz-form");
     COURSE.quiz.forEach((q, idx) => {{
       const fs = document.createElement("fieldset");
@@ -482,14 +699,18 @@ def build_scorm_player_html(course: Dict[str, Any], standard: str = "SCORM 1.2")
     form.addEventListener("submit", (e) => {{
       e.preventDefault();
       let correct = 0;
+      const rats = [];
       COURSE.quiz.forEach((q, idx) => {{
         const checked = form.querySelector('input[name="q' + idx + '"]:checked');
-        if (checked && checked.value === q.answer) correct++;
+        const ok = checked && checked.value === q.answer;
+        if (ok) correct++;
+        rats.push("<p><strong>Q" + (idx + 1) + " (" + (ok ? "Correct" : "Review") + "):</strong> " + (q.rationale || q.answer) + "</p>");
       }});
       const score = Math.round((correct / COURSE.quiz.length) * 100);
       const status = score >= (COURSE.passing_score || 60) ? "passed" : "failed";
       sendLMS(score, status);
       document.getElementById("result").textContent = "Score: " + score + "% (" + status + "). Reported via " + STD + ".";
+      document.getElementById("rationales").innerHTML = rats.join("");
     }});
   </script>
 </body>
