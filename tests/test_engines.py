@@ -274,5 +274,37 @@ if __name__ == "__main__":
         assert "Emergency Triage Simulator" in zf.read("index.html").decode("utf-8")
 
     print("SIMULATOR CONVERTER PASS (PPTX zip extraction + LLM branching tree + SCORM/xAPI zip)")
+
+    # DOCX -> JATS XML tagger & deterministic validator
+    from engines.jats_engine import assemble_jats_xml, tag_manuscript_to_jats, validate_jats_xml
+    docx_buf = io.BytesIO()
+    with zipfile.ZipFile(docx_buf, "w") as zf:
+        zf.writestr("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>Climate Effects on Coral</w:t></w:r></w:p><w:p><w:r><w:t>Jane Doe, Marine Lab</w:t></w:r></w:p></w:body></w:document>")
+    docx_b64 = base64.b64encode(docx_buf.getvalue()).decode("ascii")
+    dx = extract_raw_text(filename="paper.docx", content_base64=docx_b64)
+    assert dx["extraction_method"] == "docx-zip-xml" and "Coral" in dx["text"]
+
+    fake_jats_llm = {
+        "model": "openai/gpt-4o-mini",
+        "base_url": "https://openrouter.ai/api/v1",
+        "telemetry": {"latency_ms": 110, "total_tokens": 250},
+        "data": {
+            "title": "Climate Effects on Coral",
+            "abstract": "Study of reef warming.",
+            "authors": [{"given_names": "Jane", "surname": "Doe", "aff_id": "aff1", "confidence": 0.94}],
+            "affiliations": [{"id": "aff1", "text": "Marine Lab, University", "confidence": 0.68}],
+            "sections": [{"title": "Introduction", "body": "Coral bleaching increases with temperature.", "confidence": 0.92}],
+            "tables": [{"caption": "Temp summary", "headers": ["Year", "C"], "rows": [["2025", "29.1"]], "confidence": 0.70}],
+            "references": [{"id": "ref1", "text": "Smith et al., 2024.", "confidence": 0.89}],
+        },
+    }
+    with mock.patch("engines.jats_engine.chat_json", return_value=fake_jats_llm):
+        jats_res = tag_manuscript_to_jats(filename="paper.docx", content_base64=docx_b64, llm_config={"api_key": "test"})
+    assert jats_res["validation"]["valid"] is True
+    assert jats_res["low_confidence_count"] == 2
+    bad_v = validate_jats_xml('<article><front><article-meta><title-group><article-title>T</article-title></title-group><contrib-group><contrib><xref rid="missing"/></contrib></contrib-group></article-meta></front><body></body></article>')
+    assert bad_v["valid"] is False and any(e["code"] == "dangling-rid" for e in bad_v["errors"])
+    print("JATS ENGINE PASS (DOCX extraction + XML validation + dangling-rid catch + low-conf flagging)")
+
     print("ADVANCED CORE CHECKS PASSED (QA align/rules, Conversion fidelity/CSV, xAPI, Audio timings, Ask Quiz-Me)")
     print("ALL ENGINE TESTS PASSED")

@@ -161,6 +161,21 @@ def extract_text_from_pdf_bytes(data: bytes) -> str:
     return " ".join(" ".join(texts).split())
 
 
+def extract_text_from_docx_bytes(data: bytes) -> str:
+    """Extract ordered paragraphs from a .docx manuscript (pure Python zip + word/document.xml)."""
+    paragraphs: List[str] = []
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        if "word/document.xml" not in zf.namelist():
+            return ""
+        raw = zf.read("word/document.xml").decode("utf-8", errors="ignore")
+        for p_match in re.finditer(r"<w:p\b[^>]*>([\s\S]*?)</w:p>", raw):
+            runs = [html.unescape(t) for t in re.findall(r"<w:t[^>]*>([\s\S]*?)</w:t>", p_match.group(1))]
+            line = " ".join("".join(runs).split()).strip()
+            if line:
+                paragraphs.append(line)
+    return "\n\n".join(paragraphs)
+
+
 def extract_text_from_pptx_bytes(data: bytes) -> str:
     """Extract ordered slide text from a .pptx deck (pure Python zip + XML <a:t> runs)."""
     slides: List[str] = []
@@ -198,6 +213,9 @@ def extract_raw_text(
     if ext == "epub" and raw_bytes:
         text = extract_text_from_epub_bytes(raw_bytes)
         method = "epub-zip-xhtml"
+    elif ext == "docx" and raw_bytes:
+        text = extract_text_from_docx_bytes(raw_bytes)
+        method = "docx-zip-xml"
     elif ext == "pptx" and raw_bytes:
         text = extract_text_from_pptx_bytes(raw_bytes)
         method = "pptx-zip-slides"

@@ -20,6 +20,7 @@
     simulator: null,
     simScore: 0,
     simSteps: 0,
+    lastJats: null,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -78,7 +79,9 @@
     try {
       const data = await api("/api/overview");
       state.resolvedFps = data.resolved_fingerprints || [];
-      $("#source-chip").textContent = `${data.book.id}  [${data.book.fingerprint}]  locked`;
+      $("#source-chip").textContent = state.activeBook
+        ? `${state.activeBook.id}  [${state.activeBook.fingerprint}]  active`
+        : "No file loaded: upload any source";
       $("#ov-health").textContent = `${data.qa_summary.health_score}/100`;
       $("#ov-health-sub").textContent = data.qa_summary.open_count === 0 ? "all clear" : `${data.qa_summary.open_count} open findings`;
       $("#ov-blocks").textContent = data.qa_summary.total_source_blocks;
@@ -1057,7 +1060,7 @@
       const res = await api("/api/book/load", { method: "POST", body: JSON.stringify({ filename: f.name, content_base64 }) });
       state.activeBook = res.book;
       $("#active-book-meta").textContent = `Active: ${res.book.title} (${res.book.blocks.length} blocks, hash ${res.book.fingerprint}, via ${res.extraction.method})`;
-      $("#source-chip").textContent = `${res.book.id}  [${res.book.fingerprint}]  locked`;
+      $("#source-chip").textContent = `${res.book.id}  [${res.book.fingerprint}]  active`;
       $("#btn-book-reset").hidden = false;
       st.textContent = `Loaded '${res.book.title}' across QA, Conversion, Audio, and Ask-the-book.`;
     } catch (err) {
@@ -1067,8 +1070,8 @@
   $("#btn-book-reset").addEventListener("click", () => {
     state.activeBook = null;
     $("#btn-book-reset").hidden = true;
-    $("#active-book-meta").textContent = "Default: Human Anatomy Ch. 9 (CC BY 4.0). Load any PDF, EPUB, HTML, XML, MD, or TXT to drive all six engines.";
-    $("#book-load-status").textContent = "Reset to demo book.";
+    $("#active-book-meta").textContent = "Upload any DOCX, PDF, PPTX, EPUB, HTML, XML, MD, or TXT to drive all six engines dynamically.";
+    $("#book-load-status").textContent = "Cleared active source.";
     loadOverview();
   });
   $("#audio-claim-form").addEventListener("submit", async (e) => {
@@ -1097,6 +1100,71 @@
     URL.revokeObjectURL(a.href);
   });
   $("#btn-epub-fix").addEventListener("click", runEpubFix);
+
+  // DOCX -> JATS XML drag-and-drop tagger & validator
+  let jatsDroppedFile = null;
+  const dz = $("#jats-dropzone");
+  dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.style.borderColor = "var(--color-accent)"; });
+  dz.addEventListener("dragleave", () => { dz.style.borderColor = ""; });
+  dz.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dz.style.borderColor = "";
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      jatsDroppedFile = e.dataTransfer.files[0];
+      $("#jats-status").textContent = `Dropped: ${jatsDroppedFile.name}. Click Tag & validate JATS XML.`;
+    }
+  });
+
+  $("#btn-jats-run").addEventListener("click", async () => {
+    const status = $("#jats-status");
+    const file = jatsDroppedFile || ($("#jats-file").files && $("#jats-file").files[0]);
+    const payload = { llm_config: getLlmConfig() };
+    if (file) {
+      payload.filename = file.name;
+      payload.content_base64 = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ""));
+        r.onerror = () => reject(new Error("File read failed"));
+        r.readAsDataURL(file);
+      });
+    } else if (state.activeBook) {
+      payload.filename = state.activeBook.chapter || "manuscript.txt";
+      payload.content_text = state.activeBook.blocks.map((b) => b.text).join("\n\n");
+    } else {
+      status.textContent = "Drop or select a .docx manuscript first.";
+      return;
+    }
+    status.textContent = "Tagging manuscript and validating JATS 1.3 schema…";
+    try {
+      const res = await api("/api/conversion/jats", { method: "POST", body: JSON.stringify(payload) });
+      state.lastJats = res;
+      $("#jats-result").hidden = false;
+      $("#btn-jats-download").disabled = false;
+      $("#jats-xml-out").textContent = res.jats_xml;
+      $("#jats-review-rows").innerHTML = (res.review_items || []).map((it) => `
+        <tr>
+          <td><span class="tag">${esc(it.tag)}</span></td>
+          <td>${esc(it.label)}</td>
+          <td>${Math.round(it.confidence * 100)}%</td>
+          <td><span class="tag ${it.needs_review ? "tag--major" : "tag--ok"}">${it.needs_review ? "review" : "ok"}</span></td>
+        </tr>
+      `).join("");
+      status.textContent = `Valid: ${res.validation.valid} | Low-confidence tags flagged: ${res.low_confidence_count} | Model: ${res.model}`;
+      loadOverview();
+    } catch (err) {
+      status.textContent = err.message || "JATS tagging failed.";
+    }
+  });
+
+  $("#btn-jats-download").addEventListener("click", () => {
+    if (!state.lastJats) return;
+    const blob = new Blob([state.lastJats.jats_xml], { type: "application/xml;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${state.lastJats.source.filename.replace(/\.[^.]+$/, "")}.jats.xml`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
 
   $("#btn-ov-mcp").addEventListener("click", async () => {
     const out = $("#ov-mcp-out");

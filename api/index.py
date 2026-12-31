@@ -46,6 +46,7 @@ from engines.ask_engine import ask_book, generate_quiz_me, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
 from engines.llm_adapter import chat_json, test_connection as test_llm_connection
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
+from engines.jats_engine import tag_manuscript_to_jats
 from engines.core import (
     SAMPLE_BOOK,
     compute_book_fingerprint,
@@ -245,6 +246,16 @@ class handler(BaseHTTPRequestHandler):
             elif path == "/api/figures":
                 fig_id = self._query_param("id", "fig-9-1")
                 self._send_json(200, build_figure_package(figure_id=fig_id))
+            elif path == "/api/conversion/jats":
+                res = tag_manuscript_to_jats(
+                    filename=str(body.get("filename", "manuscript.docx")),
+                    content_text=str(body.get("content_text", "")),
+                    content_base64=str(body.get("content_base64", "")),
+                    llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                )
+                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "jats_tag", f"Tagged '{res['source']['filename']}' -> JATS XML (valid={res['validation']['valid']}, low_conf={res['low_confidence_count']})."))
+                self._send_json(200, res)
+
             elif path == "/api/conversion/epub-fix":
                 res = demo_epub_find_and_fix()
                 _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "epub_fix", f"Repaired {res['errors_before']} EPUB defects. Book text SHA-256 unchanged: {res['text_unchanged_proof']['identical']}."))
@@ -349,6 +360,16 @@ class handler(BaseHTTPRequestHandler):
                 active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else SAMPLE_BOOK
                 res = convert_book(active, fmt)
                 _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "convert", f"Converted {active['id']} to {res['target_format']} ({res['fidelity_percent']}% block fidelity)."))
+                self._send_json(200, res)
+
+            elif path == "/api/conversion/jats":
+                res = tag_manuscript_to_jats(
+                    filename=str(body.get("filename", "manuscript.docx")),
+                    content_text=str(body.get("content_text", "")),
+                    content_base64=str(body.get("content_base64", "")),
+                    llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                )
+                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "jats_tag", f"Tagged '{res['source']['filename']}' -> JATS XML (valid={res['validation']['valid']}, low_conf={res['low_confidence_count']})."))
                 self._send_json(200, res)
 
             elif path == "/api/conversion/epub-fix":
