@@ -12,20 +12,10 @@
   <div id="cs-chrome"></div>
   <main id="main" class="shell">
     <div class="toolbar">
-      <div><h1>Courseware Studio</h1><p class="sub">Generate LMS-ready courses dynamically via allowlisted HTTPS LLM endpoints or from any uploaded file, and export SCORM / xAPI / QTI 2.1.</p></div>
+      <div><h1>Courseware Studio</h1><p class="sub">Generate LMS-ready courses from a prompt or uploaded file, and export SCORM / xAPI / QTI 2.1.</p></div>
       <div class="toolbar__actions">
         <select id="std" class="input" aria-label="LMS standard"><option value="SCORM 1.2">SCORM 1.2</option><option value="SCORM 2004">SCORM 2004</option><option value="xAPI">xAPI</option></select>
         <button class="btn" id="btn-robot">Run test robot</button>
-      </div>
-    </div>
-
-    <div class="box cw-creator">
-      <div class="cw-creator__head"><h2>Model settings (HTTPS allowlist, stored in browser only)</h2><span class="hint" id="llm-hint">openrouter.ai, api.openai.com, api.groq.com, api.together.xyz</span></div>
-      <div class="cw-options">
-        <div><label class="field-label" for="llm-key">API key</label><input id="llm-key" class="input" type="password" placeholder="sk-or-v1-..." autocomplete="off" /></div>
-        <div><label class="field-label" for="llm-model">Model</label><input id="llm-model" class="input" type="text" value="openai/gpt-4o-mini" /></div>
-        <div><label class="field-label" for="llm-base">Base URL</label><input id="llm-base" class="input" type="text" value="https://openrouter.ai/api/v1" /></div>
-        <div class="cw-submit-cell toolbar__actions"><button type="button" class="btn btn--small" id="btn-save">Save</button><button type="button" class="btn btn--small" id="btn-test">Test</button></div>
       </div>
     </div>
 
@@ -66,17 +56,7 @@
     const $ = (s) => document.querySelector(s);
     const $$ = (s) => Array.from(document.querySelectorAll(s));
     let mode = "prompt", course = null;
-    const saved = CS.getLlmConfig();
-    if (saved.api_key) $("#llm-key").value = saved.api_key;
-    if (saved.model) $("#llm-model").value = saved.model;
-    if (saved.base_url) $("#llm-base").value = saved.base_url;
-    const curCfg = () => ({ api_key: $("#llm-key").value.trim(), model: $("#llm-model").value.trim(), base_url: $("#llm-base").value.trim() });
-    $("#btn-save").addEventListener("click", () => { CS.saveLlmConfig(curCfg()); $("#llm-hint").textContent = "Saved locally in browser."; });
-    $("#btn-test").addEventListener("click", async () => {
-      CS.saveLlmConfig(curCfg()); $("#llm-hint").textContent = "Testing…";
-      try { const r = await CS.api("/api/llm/test", { method: "POST", body: JSON.stringify({ llm_config: curCfg() }) }); $("#llm-hint").textContent = `Connected: ${r.model}`; }
-      catch (err) { $("#llm-hint").textContent = err.message; }
-    });
+    const curCfg = () => CS.getLlmConfig();
     $$("#mode-btns .seg").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.m; $$("#mode-btns .seg").forEach((x) => x.classList.toggle("is-selected", x === b)); $("#p-pane").hidden = mode !== "prompt"; $("#f-pane").hidden = mode !== "file"; }));
     function renderRobot(r) {
       $("#robot-meta").textContent = `${r.standard}: ${r.paths_passed}/${r.paths_tested} passed`;
