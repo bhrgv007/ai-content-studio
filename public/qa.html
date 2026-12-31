@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QA Engine: AI Content Studio</title>
+  <meta name="description" content="Content QA engine with 20-error benchmark, custom pair word diffs, 13-check web/HTML audit, and resolve memory." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div>
+        <h1>QA Engine</h1>
+        <p class="sub">Cheap-first comparison funnel, word-level diffs, resolve memory, and 13-check web/HTML content QA.</p>
+      </div>
+      <div class="toolbar__actions">
+        <button class="btn" id="btn-export">Download QA JSON</button>
+        <button class="btn btn--primary" id="btn-selftest">Run 20-error self-test</button>
+      </div>
+    </div>
+
+    <div id="st-banner" class="ink-banner" hidden>
+      <div class="ink-banner__num" id="st-score">--</div>
+      <div><strong id="st-title">Benchmark</strong><p id="st-desc"></p></div>
+    </div>
+
+    <div class="stat-strip">
+      <div class="stat-cell"><span class="stat-label">Health score</span><strong class="stat-val" id="qa-health">--</strong></div>
+      <div class="stat-cell"><span class="stat-label">Open defects</span><strong class="stat-val" id="qa-open">--</strong></div>
+      <div class="stat-cell"><span class="stat-label">Critical</span><strong class="stat-val" id="qa-crit">--</strong></div>
+      <div class="stat-cell"><span class="stat-label">Major / Minor</span><strong class="stat-val" id="qa-maj">--</strong></div>
+    </div>
+
+    <div class="section-head"><h2>Compare any two versions</h2><span class="hint">Exact word-level diff &amp; numeric mismatch detection</span></div>
+    <form id="custom-form" class="box cw-form">
+      <div class="split-2">
+        <div><label class="field-label" for="src">Source text</label><textarea id="src" class="input cw-textarea" rows="3" placeholder="Paste source content…"></textarea></div>
+        <div><label class="field-label" for="out">Output or vendor text</label><textarea id="out" class="input cw-textarea" rows="3" placeholder="Paste delivered content…"></textarea></div>
+      </div>
+      <div class="cw-options">
+        <button type="submit" class="btn btn--primary">Compare pair</button>
+        <span class="mono-small" id="custom-status" aria-live="polite"></span>
+      </div>
+    </form>
+
+    <div class="section-head"><h2>Web and publishing content QA audit</h2><span class="hint">13 real-world checks: lang, title, meta, duplicate IDs, links, alt text, headings, th, mojibake, placeholders</span></div>
+    <form id="web-form" class="box cw-form">
+      <label class="field-label" for="web-in">Paste HTML, EPUB XHTML, or web content</label>
+      <textarea id="web-in" class="input cw-textarea" rows="3" placeholder="Paste any web HTML or chapter text…"></textarea>
+      <div class="cw-options">
+        <button type="submit" class="btn btn--primary">Run web QA audit</button>
+        <span class="mono-small" id="web-status" aria-live="polite"></span>
+      </div>
+    </form>
+
+    <div class="section-head"><h2>Defect board</h2><span class="hint">Every finding includes verifiable evidence</span></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Severity</th><th>Check</th><th>Origin</th><th>Finding &amp; evidence</th><th>Status</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="5">Run a comparison, web audit, or 20-error self-test.</td></tr></tbody>
+      </table>
+    </div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("qa");
+    const $ = (s) => document.querySelector(s);
+    let lastReport = null;
+    function renderDefects(defects, health) {
+      $("#qa-health").textContent = `${health}/100`;
+      $("#qa-open").textContent = defects.length;
+      $("#qa-crit").textContent = defects.filter((d) => d.severity === "critical").length;
+      $("#qa-maj").textContent = defects.filter((d) => d.severity !== "critical").length;
+      $("#rows").innerHTML = defects.length
+        ? defects.map((d) => `<tr><td><span class="tag ${d.severity === "critical" ? "tag--critical" : d.severity === "major" ? "tag--major" : ""}">${CS.esc(d.severity)}</span></td><td>${CS.esc(d.check)}</td><td>${CS.esc(d.origin)}</td><td><strong>${CS.esc(d.message)}</strong><br/><span class="mono-small">${CS.esc(JSON.stringify(d.evidence))}</span></td><td>${CS.esc(d.status)}</td></tr>`).join("")
+        : '<tr><td colspan="5">0 defects found.</td></tr>';
+    }
+    $("#btn-selftest").addEventListener("click", async () => {
+      const r = await CS.api("/api/qa/selftest");
+      lastReport = r;
+      $("#st-banner").hidden = false;
+      $("#st-score").textContent = `${r.detected}/${r.planted_total}`;
+      $("#st-title").textContent = r.passed ? "Self-test passed target" : "Self-test needs review";
+      $("#st-desc").textContent = `Caught ${r.detected}/${r.planted_total}, ${r.false_alarms} false alarms. Clean score: ${r.health_score_on_clean}/100.`;
+      renderDefects(r.sample_defects || [], r.health_score_on_planted);
+    });
+    $("#custom-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const s = $("#src").value.trim(), o = $("#out").value.trim();
+      if (!s || !o) { $("#custom-status").textContent = "Provide both texts."; return; }
+      const r = await CS.api("/api/qa/compare", { method: "POST", body: JSON.stringify({ mode: "custom", source_text: s, output_text: o, standards: false }) });
+      lastReport = r;
+      $("#custom-status").textContent = r.open_count ? `Found ${r.open_count} difference(s).` : "Exact match.";
+      renderDefects(r.defects, r.health_score);
+    });
+    $("#web-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const c = $("#web-in").value.trim();
+      if (!c) { $("#web-status").textContent = "Paste HTML or web content."; return; }
+      const r = await CS.api("/api/qa/web-audit", { method: "POST", body: JSON.stringify({ content: c }) });
+      lastReport = r;
+      $("#web-status").textContent = r.count ? `Found ${r.count} web QA issue(s).` : "Clean: 0 issues.";
+      renderDefects(r.defects, r.health_score);
+    });
+    $("#btn-export").addEventListener("click", () => {
+      if (!lastReport) return;
+      CS.downloadBlob(JSON.stringify(lastReport, null, 2), "qa-report.json", "application/json");
+    });
+  </script>
+</body>
+</html>

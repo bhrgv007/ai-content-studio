@@ -1,5 +1,6 @@
 {
-  "name": "figure-label-slm-v3",
+  "name": "figure-label-heuristic-classifier-v3",
+  "honest_note": "L2 logistic regression on 126 synthetic textbook examples (NOT a fine-tuned VLM/SLM).",
   "feature_families": [
     "florence2-spatial-grounding",
     "ai2d-structural-layout",

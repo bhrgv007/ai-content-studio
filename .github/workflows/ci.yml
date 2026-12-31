@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run engine & round-trip tests
+        run: python3 tests/test_engines.py
+      - name: Run unseen figures eval
+        run: python3 ml/unseen_figures_eval.py
+      - name: Check JS syntax
+        run: |
+          for f in public/*.js; do node --check "$f"; done

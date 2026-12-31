@@ -211,7 +211,8 @@ def main() -> None:
             mc_ok += 1
 
     model = {
-        "name": "figure-label-slm-v3",
+        "name": "figure-label-heuristic-classifier-v3",
+        "honest_note": "L2 logistic regression on 126 synthetic textbook examples (NOT a fine-tuned VLM/SLM).",
         "feature_families": ["florence2-spatial-grounding", "ai2d-structural-layout", "qwen2.5-vl-semantic-morphology", "iopaint-repair-routing"],
         "feature_count": len(w_full),
         "dataset_size": len(rows),

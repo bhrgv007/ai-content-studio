@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Courseware Studio: AI Content Studio</title>
+  <meta name="description" content="Dynamic LLM courseware creator, document-to-course converter, SCORM 1.2/2004/xAPI & QTI 2.1 export, and automated LMS test robot." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div><h1>Courseware Studio</h1><p class="sub">Generate LMS-ready courses dynamically via allowlisted HTTPS LLM endpoints or from any uploaded file, and export SCORM / xAPI / QTI 2.1.</p></div>
+      <div class="toolbar__actions">
+        <select id="std" class="input" aria-label="LMS standard"><option value="SCORM 1.2">SCORM 1.2</option><option value="SCORM 2004">SCORM 2004</option><option value="xAPI">xAPI</option></select>
+        <button class="btn" id="btn-robot">Run test robot</button>
+      </div>
+    </div>
+
+    <div class="box cw-creator">
+      <div class="cw-creator__head"><h2>Model settings (HTTPS allowlist, stored in browser only)</h2><span class="hint" id="llm-hint">openrouter.ai, api.openai.com, api.groq.com, api.together.xyz</span></div>
+      <div class="cw-options">
+        <div><label class="field-label" for="llm-key">API key</label><input id="llm-key" class="input" type="password" placeholder="sk-or-v1-..." autocomplete="off" /></div>
+        <div><label class="field-label" for="llm-model">Model</label><input id="llm-model" class="input" type="text" value="openai/gpt-4o-mini" /></div>
+        <div><label class="field-label" for="llm-base">Base URL</label><input id="llm-base" class="input" type="text" value="https://openrouter.ai/api/v1" /></div>
+        <div class="cw-submit-cell toolbar__actions"><button type="button" class="btn btn--small" id="btn-save">Save</button><button type="button" class="btn btn--small" id="btn-test">Test</button></div>
+      </div>
+    </div>
+
+    <div class="box cw-creator">
+      <div class="cw-creator__head">
+        <h2>Create LMS course</h2>
+        <div class="seg-group" id="mode-btns">
+          <button type="button" class="seg is-selected" data-m="prompt">From prompt</button>
+          <button type="button" class="seg" data-m="file">From file</button>
+        </div>
+      </div>
+      <form id="form" class="cw-form">
+        <div id="p-pane"><label class="field-label" for="prompt">Topic or prompt</label><textarea id="prompt" class="input cw-textarea" rows="3" placeholder="Describe the course topic, audience, and goals…"></textarea></div>
+        <div id="f-pane" hidden><label class="field-label" for="file">Upload any file (13 formats supported)</label><input id="file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" /></div>
+        <div class="cw-options">
+          <select id="mods" class="input" aria-label="Modules"><option value="2">2 modules</option><option value="3" selected>3 modules</option><option value="4">4 modules</option><option value="5">5 modules</option><option value="6">6 modules</option></select>
+          <button type="button" class="btn" id="btn-use">Use active book</button>
+          <button type="submit" class="btn btn--primary">Build course</button>
+          <span class="mono-small" id="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </div>
+
+    <div id="gen" class="box cw-output" hidden>
+      <div class="cw-creator__head">
+        <h2 id="gen-title">Course</h2>
+        <div class="toolbar__actions"><button class="btn btn--small" id="btn-qti">Download QTI 2.1 .zip</button><button class="btn btn--small btn--primary" id="btn-scorm">Download SCORM .zip</button></div>
+      </div>
+      <div id="gen-mods"></div>
+    </div>
+
+    <div class="section-head"><h2>Automated LMS test robot</h2><span class="hint" id="robot-meta">Verifies scoring packets</span></div>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Path</th><th>Score</th><th>Status</th><th>Packet</th><th>Verified</th></tr></thead><tbody id="robot-rows"><tr><td colspan="5">Click Run test robot.</td></tr></tbody></table></div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("courseware");
+    const $ = (s) => document.querySelector(s);
+    const $$ = (s) => Array.from(document.querySelectorAll(s));
+    let mode = "prompt", course = null;
+    const saved = CS.getLlmConfig();
+    if (saved.api_key) $("#llm-key").value = saved.api_key;
+    if (saved.model) $("#llm-model").value = saved.model;
+    if (saved.base_url) $("#llm-base").value = saved.base_url;
+    const curCfg = () => ({ api_key: $("#llm-key").value.trim(), model: $("#llm-model").value.trim(), base_url: $("#llm-base").value.trim() });
+    $("#btn-save").addEventListener("click", () => { CS.saveLlmConfig(curCfg()); $("#llm-hint").textContent = "Saved locally in browser."; });
+    $("#btn-test").addEventListener("click", async () => {
+      CS.saveLlmConfig(curCfg()); $("#llm-hint").textContent = "Testing…";
+      try { const r = await CS.api("/api/llm/test", { method: "POST", body: JSON.stringify({ llm_config: curCfg() }) }); $("#llm-hint").textContent = `Connected: ${r.model}`; }
+      catch (err) { $("#llm-hint").textContent = err.message; }
+    });
+    $$("#mode-btns .seg").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.m; $$("#mode-btns .seg").forEach((x) => x.classList.toggle("is-selected", x === b)); $("#p-pane").hidden = mode !== "prompt"; $("#f-pane").hidden = mode !== "file"; }));
+    function renderRobot(r) {
+      $("#robot-meta").textContent = `${r.standard}: ${r.paths_passed}/${r.paths_tested} passed`;
+      $("#robot-rows").innerHTML = r.results.map((x) => `<tr><td><strong>${CS.esc(x.path)}</strong></td><td>${x.score}%</td><td>${CS.esc(x.lms_status)}</td><td><span class="mono-small">${CS.esc(JSON.stringify(x.lms_packet))}</span></td><td><span class="tag ${x.verified ? "tag--ok" : "tag--critical"}">${x.verified ? "pass" : "fail"}</span></td></tr>`).join("");
+    }
+    $("#form").addEventListener("submit", async (e) => {
+      e.preventDefault(); $("#status").textContent = "Building…";
+      const payload = { mode, standard: $("#std").value, modules_count: Number($("#mods").value), llm_config: curCfg() };
+      if (mode === "prompt") payload.prompt = $("#prompt").value.trim();
+      else {
+        const f = $("#file").files[0]; const b = CS.getActiveBook();
+        if (f) { payload.filename = f.name; payload.content_base64 = await CS.readFileDataUrl(f); }
+        else if (b) { payload.filename = b.chapter || "book.txt"; payload.content_text = b.blocks.map((x) => x.text).join("\n\n"); }
+        else { $("#status").textContent = "Select a file or load a book on Home."; return; }
+      }
+      try {
+        course = await CS.api("/api/courseware/create", { method: "POST", body: JSON.stringify(payload) });
+        $("#gen").hidden = false; $("#gen-title").textContent = course.title;
+        $("#gen-mods").innerHTML = course.modules.map((m) => `<div class="cw-mod"><strong>${CS.esc(m.title)}</strong> (${m.duration_min} min)<p>${CS.esc(m.summary)}</p></div>`).join("");
+        renderRobot(course.robot); $("#status").textContent = `Ready (${course.modules.length} modules).`;
+      } catch (err) { $("#status").textContent = err.message; }
+    });
+    $("#btn-use").addEventListener("click", () => { mode = "file"; $$("#mode-btns .seg").forEach((x) => x.classList.toggle("is-selected", x.dataset.m === "file")); $("#p-pane").hidden = true; $("#f-pane").hidden = false; $("#status").textContent = CS.getActiveBook() ? "Will use active book." : "Load a book on Home first."; });
+    $("#btn-robot").addEventListener("click", async () => { renderRobot(await CS.api("/api/courseware/robot", { method: "POST", body: JSON.stringify({ standard: $("#std").value, quiz: course?.quiz, course_id: course?.id || "demo" }) })); });
+    $("#btn-scorm").addEventListener("click", async () => { if (!course) return; const r = await fetch("/api/courseware/export-scorm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ course, standard: $("#std").value }) }); if (r.ok) CS.downloadBlob(await r.blob(), `${course.id}.zip`); });
+    $("#btn-qti").addEventListener("click", async () => { if (!course) return; const r = await fetch("/api/courseware/export-qti", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ course }) }); if (r.ok) CS.downloadBlob(await r.blob(), `${course.id}_qti21.zip`); });
+  </script>
+</body>
+</html>

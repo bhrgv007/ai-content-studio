@@ -8,16 +8,50 @@ Keys are read from per-request user config (never stored on server) OR environme
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Dict, Optional
 
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "openai/gpt-4o-mini"
+
+# Strict SSRF allowlist for outbound LLM requests. Override/extend via ALLOWED_LLM_HOSTS env var.
+_DEFAULT_ALLOWED_HOSTS = {
+    "openrouter.ai",
+    "api.openai.com",
+    "api.groq.com",
+    "api.together.xyz",
+    "generativelanguage.googleapis.com",
+}
+
+
+def validate_base_url(base_url: str) -> str:
+    """Validate LLM base URL to block SSRF, plain HTTP, IP literals, and non-allowlisted hosts."""
+    parsed = urllib.parse.urlparse((base_url or "").strip())
+    if parsed.scheme.lower() != "https":
+        raise ValueError("LLM base URL must use https://")
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        raise ValueError("LLM base URL is missing a valid hostname.")
+    if host in ("localhost", "127.0.0.1", "0.0.0.0"):
+        raise ValueError("Local/loopback LLM hosts are blocked for security.")
+    try:
+        ipaddress.ip_address(host)
+        raise ValueError("Raw IP literals are not allowed for LLM base URLs.")
+    except ValueError as ip_err:
+        if "not allowed" in str(ip_err):
+            raise
+    extra = {h.strip().lower() for h in os.environ.get("ALLOWED_LLM_HOSTS", "").split(",") if h.strip()}
+    allowed = _DEFAULT_ALLOWED_HOSTS | extra
+    if host not in allowed:
+        raise ValueError(f"LLM host '{host}' is not in the allowlist ({', '.join(sorted(allowed))}).")
+    return base_url.rstrip("/")
 
 
 def resolve_llm_config(user_cfg: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
@@ -55,7 +89,7 @@ def chat_json(
             "(or set OPENROUTER_API_KEY on the server)."
         )
 
-    url = f"{cfg['base_url']}/chat/completions"
+    url = f"{validate_base_url(cfg['base_url'])}/chat/completions"
     payload = {
         "model": cfg["model"],
         "temperature": 0.4,

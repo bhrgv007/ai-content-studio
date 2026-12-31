@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Branching Simulator Converter: AI Content Studio</title>
+  <meta name="description" content="Convert static PDF chapters and PPTX slide decks into micro-lessons and interactive branching simulators exported as SCORM/xAPI." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div><h1>Simulator Converter</h1><p class="sub">Convert static chapters or PowerPoint decks into modular micro-lessons and playable branching scenarios ready for SCORM / xAPI.</p></div>
+      <span class="proof-badge">Measure real time &amp; cost per deck</span>
+    </div>
+
+    <form id="form" class="box cw-form">
+      <div class="split-2">
+        <div><label class="field-label" for="file">Upload PDF, PPTX, DOCX, EPUB, HTML, MD, or TXT</label><input id="file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" /></div>
+        <div><label class="field-label" for="style">Scenario style</label><select id="style" class="input"><option value="auto">Auto (best fit)</option><option value="Simulated patient clinical case">Simulated patient case</option><option value="Business decision tree">Business decision tree</option><option value="Step-by-step troubleshooting scenario">Troubleshooting scenario</option></select></div>
+      </div>
+      <div class="cw-options">
+        <select id="std" class="input" aria-label="LMS standard"><option value="SCORM 1.2">SCORM 1.2</option><option value="SCORM 2004">SCORM 2004</option><option value="xAPI">xAPI</option></select>
+        <button type="submit" class="btn btn--primary">Convert to simulator</button>
+        <span class="mono-small" id="status" aria-live="polite"></span>
+      </div>
+    </form>
+
+    <div id="out" class="box" hidden style="margin-top:var(--space-md)">
+      <div class="cw-creator__head">
+        <div><h2 id="title">Simulator</h2><p class="mono-small" id="meta"></p></div>
+        <div class="toolbar__actions"><button class="btn btn--small" id="btn-restart">Restart</button><button class="btn btn--small btn--primary" id="btn-dl">Download SCORM/xAPI .zip</button></div>
+      </div>
+      <div id="lessons"></div>
+      <div id="stage" class="box" style="margin-top:var(--space-sm)"></div>
+    </div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("simulator");
+    const $ = (s) => document.querySelector(s);
+    let sim = null, score = 0, steps = 0;
+    function renderNode(id, fb) {
+      const n = (sim.nodes || []).find((x) => x.id === id);
+      $("#meta").textContent = `${sim.standard}  Score: ${score}  Steps: ${steps}`;
+      const fbHtml = fb ? `<div class="ink-banner" style="margin-top:var(--space-xs);margin-bottom:0">${CS.esc(fb)}</div>` : "";
+      if (!n) { $("#stage").innerHTML = "<p>Node missing.</p>"; return; }
+      if (n.is_terminal || !(n.choices || []).length) { $("#stage").innerHTML = `<p><span class="tag tag--ok">${CS.esc(n.outcome || "complete")}</span></p><p><strong>${CS.esc(n.prompt)}</strong></p>${fbHtml}`; return; }
+      $("#stage").innerHTML = `<p><strong>Decision:</strong> ${CS.esc(n.prompt)}</p>` + n.choices.map((c, i) => `<button type="button" class="btn" style="display:flex;width:100%;justify-content:flex-start;margin-top:var(--space-xs)" data-i="${i}">${CS.esc(c.label)}</button>`).join("") + fbHtml;
+      $("#stage").querySelectorAll("button[data-i]").forEach((b) => b.addEventListener("click", () => { const c = n.choices[Number(b.dataset.i)]; score += Number(c.score_delta || 0); steps += 1; renderNode(c.next_node_id, c.feedback || ""); }));
+    }
+    $("#form").addEventListener("submit", async (e) => {
+      e.preventDefault(); $("#status").textContent = "Generating…";
+      const f = $("#file").files[0], book = CS.getActiveBook();
+      const payload = { scenario_style: $("#style").value, standard: $("#std").value, llm_config: CS.getLlmConfig() };
+      if (f) { payload.filename = f.name; payload.content_base64 = await CS.readFileDataUrl(f); }
+      else if (book) { payload.filename = book.chapter || "book.txt"; payload.content_text = book.blocks.map((b) => b.text).join("\n\n"); }
+      else { $("#status").textContent = "Upload a file or load a book on Home."; return; }
+      try {
+        sim = await CS.api("/api/courseware/simulator", { method: "POST", body: JSON.stringify(payload) });
+        score = steps = 0; $("#out").hidden = false; $("#title").textContent = sim.title;
+        $("#lessons").innerHTML = (sim.micro_lessons || []).map((l) => `<div class="cw-mod"><strong>${CS.esc(l.title)}</strong><p>${CS.esc(l.takeaway)}</p></div>`).join("");
+        renderNode(sim.start_node_id, ""); $("#status").textContent = "Ready.";
+      } catch (err) { $("#status").textContent = err.message; }
+    });
+    $("#btn-restart").addEventListener("click", () => { if (sim) { score = steps = 0; renderNode(sim.start_node_id, ""); } });
+    $("#btn-dl").addEventListener("click", async () => { if (!sim) return; const r = await fetch("/api/courseware/export-simulator", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ simulator: sim, standard: $("#std").value }) }); if (r.ok) CS.downloadBlob(await r.blob(), `${sim.id}.zip`); });
+  </script>
+</body>
+</html>

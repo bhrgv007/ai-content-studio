@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ask-the-book: AI Content Studio</title>
+  <meta name="description" content="Grounded IDF-weighted RAG tutor with exact citations, honest refusal, Quiz-Me prompts, and publisher question log." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div><h1>Ask-the-book</h1><p class="sub">IDF-weighted cited Q&amp;A over your loaded source. Refuses unsupported or personal medical-advice questions.</p></div>
+      <button class="btn" id="btn-qm">Quiz-Me prompts</button>
+    </div>
+    <form id="form" class="ask-bar">
+      <input id="q" class="input ask-bar__input" type="text" placeholder="Ask any question about your active source…" required />
+      <button class="btn btn--primary" type="submit">Ask</button>
+    </form>
+    <div id="ans" class="box ask-answer">Submit a question to view grounded citations or an honest refusal.</div>
+    <div id="qm-out" class="box" hidden style="margin-bottom:var(--space-md)"></div>
+    <div class="section-head"><h2>Publisher insight log</h2><span class="hint" id="hint"></span></div>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Question</th><th>Answered</th><th>Sources</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("ask");
+    const $ = (s) => document.querySelector(s);
+    async function loadLog() {
+      const d = await CS.api("/api/ask/insights");
+      $("#hint").textContent = `${d.answered_count}/${d.total_questions} answered, ${d.unanswered_gaps.length} gaps`;
+      $("#rows").innerHTML = d.log.map((l) => `<tr><td>${CS.esc(l.question)}</td><td><span class="tag ${l.answered ? "tag--ok" : "tag--major"}">${l.answered ? "yes" : "no"}</span></td><td><span class="mono-small">${CS.esc((l.sources || []).map((s) => s.block || s.figure).join(", ") || "none")}</span></td></tr>`).join("");
+    }
+    $("#form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = { question: $("#q").value.trim(), llm_config: CS.getLlmConfig() };
+      const book = CS.getActiveBook(); if (book) body.book = book;
+      const r = await CS.api("/api/ask", { method: "POST", body: JSON.stringify(body) });
+      $("#ans").innerHTML = `<p><span class="tag ${r.answered ? "tag--ok" : "tag--major"}">${r.answered ? "grounded" : CS.esc(r.refusal_reason || "refused")}</span></p><p>${CS.esc(r.answer)}</p>${(r.citations || []).length ? `<p class="mono-small">Sources: ${CS.esc(r.citations.map((c) => `p.${c.page} [${c.block}]`).join(", "))}</p>` : ""}`;
+      loadLog();
+    });
+    $("#btn-qm").addEventListener("click", async () => {
+      const r = await CS.api("/api/ask/quiz-me");
+      $("#qm-out").hidden = false;
+      $("#qm-out").innerHTML = `<h2>Quiz-Me</h2>` + r.questions.map((q) => `<div class="cw-mod"><p>${CS.esc(q.prompt)}</p><span class="mono-small">Answer: ${CS.esc(q.answer)}</span></div>`).join("");
+    });
+    loadLog();
+  </script>
+</body>
+</html>

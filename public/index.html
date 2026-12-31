@@ -3,847 +3,143 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AI Content Studio: Six Publishing Engines</title>
-  <meta name="description" content="Six publishing engines sharing one locked book model, defect proof format, and human approval trail." />
+  <title>AI Content Studio: Publishing Engines &amp; Governance</title>
+  <meta name="description" content="Modular publishing engines for QA, figures, 13-format conversion, JATS XML, courseware, branching simulators, audio, and cited Q&A." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
-  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to workspace</a>
-
-  <header class="topbar">
-    <div class="topbar__inner">
-      <div class="brand">
-        <span class="brand__mark" aria-hidden="true">CS</span>
-        <span class="brand__name">AI Content Studio</span>
-      </div>
-      <div class="source-chip" id="source-chip">
-        <span>Active source: upload any file</span>
-      </div>
-    </div>
-  </header>
-
-  <nav class="enginenav" aria-label="Publishing engines">
-    <div class="enginenav__inner" role="tablist" id="tab-list">
-      <button role="tab" aria-selected="true" data-tab="overview" class="tab is-selected">Overview</button>
-      <button role="tab" aria-selected="false" data-tab="qa" class="tab">1 QA</button>
-      <button role="tab" aria-selected="false" data-tab="figure" class="tab">2 Figure</button>
-      <button role="tab" aria-selected="false" data-tab="conversion" class="tab">3 Conversion</button>
-      <button role="tab" aria-selected="false" data-tab="courseware" class="tab">4 Courseware</button>
-      <button role="tab" aria-selected="false" data-tab="audio" class="tab">5 Audio</button>
-      <button role="tab" aria-selected="false" data-tab="ask" class="tab">6 Ask-the-book</button>
-    </div>
-  </nav>
-
+  <div id="cs-chrome"></div>
   <main id="main" class="shell">
-    <noscript>
-      <section class="panel">
-        <h1>AI Content Studio</h1>
-        <p>JavaScript is required to run the interactive engine controls. The Python API is available at /api/overview.</p>
-      </section>
-    </noscript>
+    <div class="plate-hero">
+      <div class="plate-hero__copy">
+        <h1>One source in. Eight dedicated studio tools, with proof.</h1>
+        <p class="lead">Every page shares the same uploaded document, defect format with evidence, and human approval rules. Load any file once or jump straight to a tool.</p>
+      </div>
+      <div class="plate-hero__figure">
+        <span class="plate-label">QA benchmark</span>
+        <strong class="big-figure" id="home-qa">20/20</strong>
+        <span class="plate-sub">0 false alarms (synthetic suite)</span>
+      </div>
+    </div>
 
-    <!-- OVERVIEW -->
-    <section id="view-overview" class="view is-active" role="tabpanel" aria-label="Overview">
-      <div class="plate-hero">
-        <div class="plate-hero__copy">
-          <h1>One approved book in. Six engines out, with proof.</h1>
-          <p class="lead">Every engine shares one locked book model, one defect format with evidence, and one human approval trail.</p>
-        </div>
-        <div class="plate-hero__figure">
-          <span class="plate-label">Book health</span>
-          <strong class="big-figure" id="ov-health">--</strong>
-          <span class="plate-sub" id="ov-health-sub">measuring draft</span>
-        </div>
-      </div>
-
-      <div class="stat-strip" id="ov-stats">
-        <div class="stat-cell">
-          <span class="stat-label">Source blocks</span>
-          <strong class="stat-val" id="ov-blocks">--</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-label">Cleared by fingerprint</span>
-          <strong class="stat-val" id="ov-cleared">--</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-label">Open defects</span>
-          <strong class="stat-val" id="ov-open">--</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-label">Resolved memory</span>
-          <strong class="stat-val" id="ov-resolved">--</strong>
-        </div>
-      </div>
-
-      <div class="box cw-output">
-        <div class="cw-creator__head">
-          <div>
-            <h2>Active content source</h2>
-            <p class="mono-small" id="active-book-meta">Upload any DOCX, PDF, PPTX, EPUB, HTML, XML, MD, or TXT to drive all six engines dynamically.</p>
-          </div>
-          <div class="toolbar__actions">
-            <button type="button" class="btn btn--small" id="btn-book-reset" hidden>Clear source</button>
-          </div>
-        </div>
-        <form id="book-load-form" class="cw-options">
-          <div>
-            <label class="field-label" for="book-file">Upload any content file</label>
-            <input id="book-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
-          </div>
-          <div class="cw-submit-cell">
-            <button type="submit" class="btn btn--primary">Load into studio</button>
-          </div>
-        </form>
-        <p class="quiz-feedback" id="book-load-status" aria-live="polite"></p>
-      </div>
-
-      <div class="section-head">
-        <h2>Engine board</h2>
-        <span class="hint">Select any row to open its workbench</span>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Engine</th>
-              <th>Role</th>
-              <th>Proof rule</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>1 QA</strong></td>
-              <td>Compare source with output, resolve with memory</td>
-              <td>20-error self-test, evidence required</td>
-              <td><button class="btn btn--small" data-jump="qa">Open QA</button></td>
-            </tr>
-            <tr>
-              <td><strong>2 Figure</strong></td>
-              <td>Layered labels, 2+2N versions, hotspot quiz</td>
-              <td>0 pixels changed outside mask</td>
-              <td><button class="btn btn--small" data-jump="figure">Open Figure</button></td>
-            </tr>
-            <tr>
-              <td><strong>3 Conversion</strong></td>
-              <td>Pre-flight, book model writers, EPUB repair</td>
-              <td>Book text SHA-256 unchanged</td>
-              <td><button class="btn btn--small" data-jump="conversion">Open Conversion</button></td>
-            </tr>
-            <tr>
-              <td><strong>4 Courseware</strong></td>
-              <td>Flash rescue levels, SCORM tracking bridge</td>
-              <td>Robot plays every quiz path</td>
-              <td><button class="btn btn--small" data-jump="courseware">Open Courseware</button></td>
-            </tr>
-            <tr>
-              <td><strong>5 Audio</strong></td>
-              <td>6 tracks in 5 languages with glossary</td>
-              <td>Claims checked against source</td>
-              <td><button class="btn btn--small" data-jump="audio">Open Audio</button></td>
-            </tr>
-            <tr>
-              <td><strong>6 Ask-the-book</strong></td>
-              <td>Cited Q&amp;A and publisher insight log</td>
-              <td>Refuses unsupported questions</td>
-              <td><button class="btn btn--small" data-jump="ask">Open Ask</button></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="box cw-output">
-        <div class="cw-creator__head">
-          <div>
-            <h2>KAI and MCP integration contract</h2>
-            <p class="mono-small">KAI handles content creation. Content Studio provides specialist production, figures, LMS courses, and QA proof callable over REST or MCP.</p>
-          </div>
-          <div class="toolbar__actions">
-            <button type="button" class="btn btn--small" id="btn-ov-mcp">View MCP tools</button>
-            <button type="button" class="btn btn--small btn--primary" id="btn-ov-delivery">Download delivery report</button>
-          </div>
-        </div>
-        <div id="ov-mcp-out" hidden></div>
-      </div>
-
-      <div class="section-head">
-        <h2>Shared activity log</h2>
-        <span class="hint">Who, when, engine, action</span>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Actor</th>
-              <th>Engine</th>
-              <th>Action</th>
-              <th>Detail</th>
-            </tr>
-          </thead>
-          <tbody id="activity-rows">
-            <tr><td colspan="5">Loading activity log…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ENGINE 1: QA -->
-    <section id="view-qa" class="view" role="tabpanel" aria-label="QA engine" hidden>
-      <div class="toolbar">
+    <div class="box cw-output">
+      <div class="cw-creator__head">
         <div>
-          <h1>QA Engine</h1>
-          <p class="sub">Cheap-first comparison funnel with resolve memory and planted-error self-test.</p>
+          <h2>Active content source (shared across all pages)</h2>
+          <p class="mono-small" id="active-book-meta">No file loaded yet. Upload DOCX, PDF, PPTX, EPUB, HTML, XML, MD, TXT, JSON, CSV, RST, LaTeX, or RTF.</p>
         </div>
-        <div class="toolbar__actions">
-          <button class="btn" id="btn-qa-draft">Compare draft v1</button>
-          <button class="btn" id="btn-qa-clean">Compare clean copy</button>
-          <button class="btn" id="btn-qa-export">Download QA JSON</button>
-          <button class="btn btn--primary" id="btn-qa-selftest">Run 20-error self-test</button>
-        </div>
+        <button type="button" class="btn btn--small" id="btn-book-clear" hidden>Clear source</button>
       </div>
-
-      <div id="qa-selftest-banner" class="ink-banner" hidden>
-        <div class="ink-banner__num" id="qa-st-score">--</div>
-        <div>
-          <strong id="qa-st-title">Planted-error benchmark</strong>
-          <p id="qa-st-desc">Target: at least 18 of 20 caught, at most 3 false alarms.</p>
-        </div>
-      </div>
-
-      <div class="stat-strip">
-        <div class="stat-cell">
-          <span class="stat-label">Health score</span>
-          <strong class="stat-val" id="qa-health">--</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-label">Cleared by hash</span>
-          <strong class="stat-val" id="qa-cleared">--</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-label">Open defects</span>
-          <strong class="stat-val" id="qa-open">--</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-label">Resolved memory</span>
-          <strong class="stat-val" id="qa-resolved">--</strong>
-        </div>
-      </div>
-
-      <div class="section-head">
-        <h2>Defect board</h2>
-        <span class="hint">Accepting a defect stores its fingerprint so unchanged items stay quiet</span>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Severity</th>
-              <th>Check</th>
-              <th>Origin</th>
-              <th>Finding and evidence</th>
-              <th>Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody id="qa-defect-rows">
-            <tr><td colspan="6">Loading defects…</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="section-head">
-        <h2>Compare any two versions</h2>
-        <span class="hint">Paste source text and output text to catch changed numbers, wording, or missing blocks live</span>
-      </div>
-      <form id="qa-custom-form" class="box cw-form">
-        <div class="split-2">
-          <div>
-            <label class="field-label" for="qa-src-text">Locked source text</label>
-            <textarea id="qa-src-text" class="input cw-textarea" rows="3" placeholder="The left ventricle wall is 12 mm thick and pumps blood into the aorta."></textarea>
-          </div>
-          <div>
-            <label class="field-label" for="qa-out-text">Output or vendor text</label>
-            <textarea id="qa-out-text" class="input cw-textarea" rows="3" placeholder="The left ventricle wall is 15 mm thick and pumps blood into the aorta."></textarea>
-          </div>
-        </div>
-        <div class="cw-options">
-          <button type="submit" class="btn btn--primary">Compare custom pair</button>
-          <span class="mono-small" id="qa-custom-status" aria-live="polite"></span>
-        </div>
+      <form id="book-load-form" class="cw-options">
+        <input id="book-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
+        <button type="submit" class="btn btn--primary">Load into studio</button>
+        <span class="mono-small" id="book-load-status" aria-live="polite"></span>
       </form>
-      <div class="section-head">
-        <h2>Web and publishing content QA audit</h2>
-        <span class="hint">Catches missing lang/title/meta, duplicate IDs, empty or http:// links, bad alt text, heading skips, multiple h1s, tables without th, mojibake, and draft placeholders</span>
-      </div>
-      <form id="qa-web-form" class="box cw-form">
-        <label class="field-label" for="qa-web-input">Paste HTML, EPUB XHTML, or web content to audit</label>
-        <textarea id="qa-web-input" class="input cw-textarea" rows="3" placeholder="Paste any web page HTML or chapter text…"></textarea>
-        <div class="cw-options">
-          <button type="submit" class="btn btn--primary">Run web QA audit</button>
-          <span class="mono-small" id="qa-web-status" aria-live="polite"></span>
-        </div>
-      </form>
-    </section>
+    </div>
 
-    <!-- ENGINE 2: FIGURE -->
-    <section id="view-figure" class="view" role="tabpanel" aria-label="Figure engine" hidden>
-      <div class="toolbar">
+    <div class="section-head">
+      <h2>Dedicated feature pages</h2>
+      <span class="hint">Each capability lives on its own focused page</span>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Page</th><th>Purpose</th><th>Open</th></tr></thead>
+        <tbody>
+          <tr><td><strong>QA Engine</strong></td><td>20-error benchmark, pair word diff, 13-check Web/HTML audit, resolve memory</td><td><a class="btn btn--small" href="/qa.html">Open QA</a></td></tr>
+          <tr><td><strong>Figure Studio</strong></td><td>Upload real figures, OCR + heuristic classifier, approval gate, 2+2N PNG/JSON export</td><td><a class="btn btn--small" href="/figure.html">Open Figures</a></td></tr>
+          <tr><td><strong>Universal Convert</strong></td><td>13-format two-way conversion (multi-page PDF, DOCX, PPTX, EPUB, etc.) + EPUB repair</td><td><a class="btn btn--small" href="/convert.html">Open Convert</a></td></tr>
+          <tr><td><strong>JATS XML Tagger</strong></td><td>Drag-and-drop DOCX to JATS 1.3 XML, structural validator, low-confidence review</td><td><a class="btn btn--small" href="/jats.html">Open JATS</a></td></tr>
+          <tr><td><strong>Courseware</strong></td><td>LLM model settings, SCORM 1.2/2004/xAPI &amp; QTI 2.1 export, legacy rescue &amp; robot</td><td><a class="btn btn--small" href="/courseware.html">Open Courseware</a></td></tr>
+          <tr><td><strong>Simulator</strong></td><td>PDF/PPTX/EPUB to micro-lessons + playable branching scenario decision tree</td><td><a class="btn btn--small" href="/simulator.html">Open Simulator</a></td></tr>
+          <tr><td><strong>Audio Studio</strong></td><td>6 tracks, 5 languages, WPM timings, claim checker, LLM explanation generator</td><td><a class="btn btn--small" href="/audio.html">Open Audio</a></td></tr>
+          <tr><td><strong>Ask-the-book</strong></td><td>IDF-weighted cited Q&amp;A, honest refusal, Quiz-Me generator, question log</td><td><a class="btn btn--small" href="/ask.html">Open Ask</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="box cw-output" style="margin-top:var(--space-lg)">
+      <div class="cw-creator__head">
         <div>
-          <h1>Figure Engine</h1>
-          <p class="sub">Original art stays untouched. Labels, leader lines, masks, and quiz hotspots live on separate layers.</p>
+          <h2>KAI / MCP contract and governance</h2>
+          <p class="mono-small">Security hardened: SSRF host allowlist, 4 MB body guard, security headers, origin-scoped CORS.</p>
         </div>
         <div class="toolbar__actions">
-          <select id="fig-select" class="input" aria-label="Select open-source diagram">
-            <option value="fig-9-1">Figure 9.1: Heart (CC BY 4.0)</option>
-            <option value="fig-9-2">Figure 9.2: Lungs (CC BY 4.0)</option>
-          </select>
-          <label class="btn" for="fig-upload">Upload real figure</label>
-          <input id="fig-upload" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden />
-          <span class="proof-badge" id="fig-proof">0 pixels outside mask</span>
+          <button type="button" class="btn btn--small" id="btn-mcp">View MCP tools</button>
+          <button type="button" class="btn btn--small btn--primary" id="btn-delivery">Download delivery report</button>
         </div>
       </div>
+      <div id="mcp-out" hidden></div>
+    </div>
 
-      <div class="stat-strip" id="fig-pipeline-strip">
-        <div class="stat-cell">
-          <span class="stat-label">1. Find names &amp; lines</span>
-          <strong class="stat-val" id="fig-pipe-found">--</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-label">2. Human approval</span>
-          <strong class="stat-val" id="fig-pipe-approved">--</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-label">3. Clean versions</span>
-          <strong class="stat-val" id="fig-pipe-versions">--</strong>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-label">4. File check</span>
-          <strong class="stat-val" id="fig-pipe-check">--</strong>
-        </div>
-      </div>
-
-      <div class="fig-grid">
-        <div class="fig-stage">
-          <div class="fig-controls" id="fig-version-btns" role="group" aria-label="Figure version">
-            <button class="seg is-selected" data-ver="labelled">Full</button>
-            <button class="seg" data-ver="clean">A Clean</button>
-            <button class="seg" data-ver="lines-only">B Lines only</button>
-            <button class="seg" data-ver="label-off">C Label off</button>
-            <button class="seg" data-ver="part-off">D Part off</button>
-          </div>
-          <div class="fig-canvas-wrap">
-            <svg id="heart-svg" viewBox="0 0 720 480" role="img" aria-label="Anterior view diagram of the human heart with interactive label layers">
-              <!-- Layer 1: Original artwork (never redrawn) -->
-              <g id="layer-art">
-                <rect x="0" y="0" width="720" height="480" fill="#f2f4f7" />
-                <!-- Superior vena cava -->
-                <rect x="268" y="88" width="38" height="94" fill="#3a64b0" stroke="#1b2230" stroke-width="2" />
-                <!-- Aorta arch -->
-                <path d="M330 146 C330 68, 392 62, 404 114 L404 152 L364 152 L364 116 C360 98, 352 102, 352 146 Z" fill="#c0392b" stroke="#1b2230" stroke-width="2" />
-                <!-- Pulmonary trunk -->
-                <path d="M342 178 L342 132 L416 132 L416 168 Z" fill="#4f7cc4" stroke="#1b2230" stroke-width="2" />
-                <!-- Right atrium -->
-                <ellipse cx="288" cy="216" rx="44" ry="42" fill="#4f7cc4" stroke="#1b2230" stroke-width="2" />
-                <!-- Left atrium -->
-                <ellipse cx="412" cy="206" rx="40" ry="38" fill="#d35444" stroke="#1b2230" stroke-width="2" />
-                <!-- Right ventricle -->
-                <path d="M254 252 L352 252 L362 372 C320 384, 266 346, 254 252 Z" fill="#3a64b0" stroke="#1b2230" stroke-width="2" />
-                <!-- Left ventricle (thick wall) -->
-                <path d="M352 252 L456 244 C466 320, 428 386, 362 372 Z" fill="#c0392b" stroke="#1b2230" stroke-width="4" />
-                <!-- Septum -->
-                <line x1="352" y1="242" x2="362" y2="372" stroke="#1b2230" stroke-width="4" />
-                <!-- Mitral valve -->
-                <path d="M380 250 L414 250 L402 266 L390 266 Z" fill="#f7f2e7" stroke="#1b2230" stroke-width="2" />
-              </g>
-              <!-- Layer 2: Optional part mask (Version D: grey shape, never invented anatomy) -->
-              <g id="layer-part-mask"></g>
-              <!-- Layer 3: Leader lines and tip hotspots -->
-              <g id="layer-lines"></g>
-              <!-- Layer 4: Label text and kept metadata -->
-              <g id="layer-labels"></g>
-            </svg>
-          </div>
-          <div class="fig-meta-bar">
-            <span id="fig-version-caption">Showing all 8 labels and 4 kept items</span>
-            <span id="fig-counts">2+2N = 18 files</span>
-          </div>
-          <div class="fig-export-bar">
-            <input id="fig-mask-name" class="input fig-mask-input" type="text" placeholder="Label name (optional)" aria-label="Label name for mask" />
-            <button type="button" class="btn btn--small btn--primary" id="btn-fig-auto-clean">Auto-detect &amp; remove</button>
-            <button type="button" class="btn btn--small" id="btn-fig-tool-erase">Manual mask</button>
-            <button type="button" class="btn btn--small" id="btn-fig-tool-part">Part mask</button>
-            <button type="button" class="btn btn--small" id="btn-fig-clear-masks">Clear</button>
-            <button type="button" class="btn btn--small" id="btn-fig-export-png">Download PNG</button>
-            <button type="button" class="btn btn--small" id="btn-fig-export-json">Download JSON</button>
-          </div>
-          <p class="fig-tool-note" id="fig-tool-note">Upload any PNG, JPG, or WebP figure. Automatic OCR detects label boxes, applies keep/remove rules, and erases labels cleanly.</p>
-        </div>
-
-        <aside class="fig-side">
-          <div class="side-block">
-            <h2>Answer-leak check</h2>
-            <div id="fig-leaks">Checking…</div>
-          </div>
-
-          <div class="side-block">
-            <h2>Interactive quiz</h2>
-            <p class="quiz-prompt" id="quiz-prompt">Start the quiz to hide one label and test by click or keyboard.</p>
-            <div class="quiz-controls">
-              <button class="btn btn--primary" id="btn-quiz-start">New question</button>
-              <select id="quiz-select" class="input" aria-label="Choose structure name"></select>
-              <button class="btn" id="btn-quiz-submit">Check answer</button>
-            </div>
-            <p class="quiz-feedback" id="quiz-feedback" aria-live="polite"></p>
-          </div>
-
-          <div class="side-block">
-            <h2>Alt text draft</h2>
-            <p class="mono-small" id="fig-alt-text">--</p>
-          </div>
-        </aside>
-      </div>
-
-      <div class="section-head">
-        <h2>Label and leader-line approval</h2>
-        <div class="toolbar__actions">
-          <span class="hint">Approve each line before building clean files</span>
-          <button type="button" class="btn btn--small btn--primary" id="btn-fig-approve-all">Approve all</button>
-          <button type="button" class="btn btn--small" id="btn-fig-check-files">Check all files</button>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Item</th>
-              <th>Kind</th>
-              <th>Action</th>
-              <th>Reason</th>
-              <th>Confidence</th>
-              <th>Approval</th>
-              <th>Controls</th>
-            </tr>
-          </thead>
-          <tbody id="fig-item-rows">
-            <tr><td colspan="7">Loading figure manifest…</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div id="fig-checker-wrap" hidden>
-        <div class="section-head">
-          <h2>Version file check report</h2>
-          <span class="hint" id="fig-checker-meta">Checks every generated file</span>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Code</th>
-                <th>Filename</th>
-                <th>Rule</th>
-                <th>Outside mask diff</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody id="fig-checker-rows"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ENGINE 3: CONVERSION -->
-    <section id="view-conversion" class="view" role="tabpanel" aria-label="Conversion engine" hidden>
-      <div class="toolbar">
-        <div>
-          <h1>Conversion and EPUB Repair</h1>
-          <p class="sub">Pre-flight before effort, shared Book Model writers, and mechanical EPUB repair with zero text-change proof.</p>
-        </div>
-        <div class="toolbar__actions">
-          <select id="conv-target" class="input" aria-label="Target format">
-            <option value="DOCX">DOCX (Word)</option>
-            <option value="PDF">PDF</option>
-            <option value="PPTX">PPTX (Slides)</option>
-            <option value="EPUB">EPUB 3.3</option>
-            <option value="HTML">HTML</option>
-            <option value="XML">XML (JATS)</option>
-            <option value="MD">Markdown</option>
-            <option value="TXT">Plain text</option>
-            <option value="JSON">JSON (Book Model)</option>
-            <option value="CSV">CSV (Rows)</option>
-            <option value="RST">RST (reStructuredText)</option>
-            <option value="TEX">LaTeX (.tex)</option>
-            <option value="RTF">RTF</option>
-          </select>
-          <button class="btn" id="btn-conv-preflight">Run pre-flight</button>
-          <button class="btn btn--primary" id="btn-conv-run">Convert now</button>
-        </div>
-      </div>
-
-      <div class="split-2">
-        <div class="box">
-          <h2>Pre-flight report</h2>
-          <div id="conv-preflight-out">Choose a format and run pre-flight to inspect hazards before conversion.</div>
-        </div>
-        <div class="box">
-          <div class="cw-creator__head">
-            <h2>Converted output</h2>
-            <button type="button" class="btn btn--small" id="btn-conv-download" disabled>Download file</button>
-          </div>
-          <pre class="code-out" id="conv-out">No conversion run yet.</pre>
-        </div>
-      </div>
-
-      <div class="section-head">
-        <h2>DOCX to JATS XML Manuscript Tagger</h2>
-        <span class="proof-badge">Usage-based SaaS: per-manuscript</span>
-      </div>
-      <div class="box cw-output" id="jats-dropzone">
-        <p class="mono-small">Drag and drop a raw .docx manuscript here (or pick .docx, .md, .txt, .pdf, .html). Tags authors, affiliations, sections, tables, and references into validated JATS 1.3 XML and highlights low-confidence tags (&lt; 75%) for review.</p>
-        <div class="cw-options" style="margin-top:var(--space-xs)">
-          <input id="jats-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
-          <button type="button" class="btn btn--primary" id="btn-jats-run">Tag &amp; validate JATS XML</button>
-          <button type="button" class="btn" id="btn-jats-download" disabled>Download .xml</button>
-          <span class="mono-small" id="jats-status" aria-live="polite"></span>
-        </div>
-        <div id="jats-result" hidden style="margin-top:var(--space-sm)">
-          <div class="split-2">
-            <div>
-              <h3>Low-confidence &amp; tag review</h3>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead><tr><th>Tag</th><th>Content</th><th>Conf.</th><th>Review</th></tr></thead>
-                  <tbody id="jats-review-rows"></tbody>
-                </table>
-              </div>
-            </div>
-            <div>
-              <h3>Validated JATS 1.3 XML</h3>
-              <pre class="code-out" id="jats-xml-out"></pre>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-head">
-        <h2>EPUB / XHTML find and fix (5 common errors)</h2>
-        <button class="btn btn--primary" id="btn-epub-fix">Run repair + proof</button>
-      </div>
-      <div class="box cw-output">
-        <label class="field-label" for="epub-raw-input">Optional: paste any HTML/XHTML to repair dynamically (leave blank for built-in broken EPUB sample)</label>
-        <textarea id="epub-raw-input" class="input cw-textarea" rows="3" placeholder="<html><body><h1>Chapter</h1><h3>Section</h3><img src='fig.png' /><a href='#missing'>Ref</a></body></html>"></textarea>
-      </div>
-      <div id="epub-fix-out" class="box">
-        <p>Run repair to fix missing language, missing identifier, heading order skip, missing alt text, and broken internal link, and verify the book prose SHA-256 hash is identical before and after.</p>
-      </div>
-    </section>
-
-    <!-- ENGINE 4: COURSEWARE -->
-    <section id="view-courseware" class="view" role="tabpanel" aria-label="Courseware engine" hidden>
-      <div class="toolbar">
-        <div>
-          <h1>Courseware Engine</h1>
-          <p class="sub">Create LMS-ready courses from scratch with a prompt or from PDF, EPUB, HTML, XML, MD, and TXT files, or rescue legacy Flash courses.</p>
-        </div>
-        <div class="toolbar__actions">
-          <select id="cw-standard" class="input" aria-label="Tracking standard">
-            <option value="SCORM 1.2">SCORM 1.2</option>
-            <option value="SCORM 2004">SCORM 2004</option>
-          </select>
-          <button class="btn" id="btn-cw-robot">Run test robot</button>
-        </div>
-      </div>
-
-      <div class="box cw-creator">
-        <div class="cw-creator__head">
-          <h2>Model settings (OpenRouter / OpenAI-compatible)</h2>
-          <span class="hint" id="llm-status-hint">Stored only in this browser</span>
-        </div>
-        <div class="cw-options">
-          <div>
-            <label class="field-label" for="llm-key">API key</label>
-            <input id="llm-key" class="input" type="password" placeholder="sk-or-v1-..." autocomplete="off" />
-          </div>
-          <div>
-            <label class="field-label" for="llm-model">Model</label>
-            <input id="llm-model" class="input" type="text" value="openai/gpt-4o-mini" placeholder="openai/gpt-4o-mini" />
-          </div>
-          <div>
-            <label class="field-label" for="llm-base">Base URL</label>
-            <input id="llm-base" class="input" type="text" value="https://openrouter.ai/api/v1" placeholder="https://openrouter.ai/api/v1" />
-          </div>
-          <div class="cw-submit-cell toolbar__actions">
-            <button type="button" class="btn btn--small" id="btn-llm-save">Save key</button>
-            <button type="button" class="btn btn--small" id="btn-llm-test">Test connection</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="box cw-creator">
-        <div class="cw-creator__head">
-          <h2>Create LMS-ready course</h2>
-          <div class="seg-group" role="group" aria-label="Course source mode" id="cw-mode-btns">
-            <button type="button" class="seg is-selected" data-cw-mode="prompt">From prompt</button>
-            <button type="button" class="seg" data-cw-mode="file">From file</button>
-          </div>
-        </div>
-
-        <form id="cw-create-form" class="cw-form">
-          <div id="cw-prompt-pane">
-            <label class="field-label" for="cw-prompt">Course topic or prompt</label>
-            <textarea id="cw-prompt" class="input cw-textarea" rows="3" placeholder="Example: Blood flow through heart chambers and valves for first-year nursing students"></textarea>
-          </div>
-
-          <div id="cw-file-pane" hidden>
-            <label class="field-label" for="cw-file">Upload PDF, EPUB, HTML, XML, MD, or TXT</label>
-            <input id="cw-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
-            <label class="field-label" for="cw-paste">Or paste source text directly</label>
-            <textarea id="cw-paste" class="input cw-textarea" rows="3" placeholder="Paste chapter text if you prefer not to upload a file"></textarea>
-          </div>
-
-          <div class="cw-options">
-            <div>
-              <label class="field-label" for="cw-level">Difficulty</label>
-              <select id="cw-level" class="input">
-                <option value="beginner">Beginner</option>
-                <option value="intermediate" selected>Intermediate</option>
-                <option value="advanced">Advanced</option>
-              </select>
-            </div>
-            <div>
-              <label class="field-label" for="cw-modules">Modules</label>
-              <select id="cw-modules" class="input">
-                <option value="2">2</option>
-                <option value="3" selected>3</option>
-                <option value="4">4</option>
-                <option value="5">5</option>
-                <option value="6">6</option>
-              </select>
-            </div>
-            <div class="cw-submit-cell toolbar__actions">
-              <button type="button" class="btn" id="btn-cw-use-book">Use active book</button>
-              <button type="submit" class="btn btn--primary" id="btn-cw-build">Build LMS course</button>
-            </div>
-          </div>
-        </form>
-
-        <p class="quiz-feedback" id="cw-create-status" aria-live="polite"></p>
-      </div>
-
-      <div class="box cw-creator">
-        <div class="cw-creator__head">
-          <div>
-            <h2>Courseware-to-Interactive Simulator Converter</h2>
-            <p class="mono-small">Upload a static PDF chapter or PPTX slide deck to generate micro-lessons, a branching scenario, and a SCORM/xAPI package.</p>
-          </div>
-          <span class="proof-badge">Target: 60-70% lower delivery cost</span>
-        </div>
-        <form id="sim-form" class="cw-form">
-          <div class="split-2">
-            <div>
-              <label class="field-label" for="sim-file">Upload PDF, PPTX, EPUB, HTML, MD, or TXT</label>
-              <input id="sim-file" class="input" type="file" accept=".pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.docx,.json,.csv,.rst,.tex,.latex,.rtf" />
-            </div>
-            <div>
-              <label class="field-label" for="sim-style">Scenario style</label>
-              <select id="sim-style" class="input">
-                <option value="auto">Auto (best fit for content)</option>
-                <option value="Simulated patient clinical case">Simulated patient case</option>
-                <option value="Business decision tree">Business decision tree</option>
-                <option value="Step-by-step troubleshooting scenario">Troubleshooting scenario</option>
-              </select>
-            </div>
-          </div>
-          <div class="cw-options">
-            <select id="sim-standard" class="input" aria-label="Simulator LMS standard">
-              <option value="SCORM 1.2">SCORM 1.2</option>
-              <option value="SCORM 2004">SCORM 2004</option>
-              <option value="xAPI">xAPI</option>
-            </select>
-            <button type="button" class="btn" id="btn-sim-use-book">Use active book</button>
-            <button type="submit" class="btn btn--primary" id="btn-sim-build">Convert to simulator</button>
-            <span class="mono-small" id="sim-status" aria-live="polite"></span>
-          </div>
-        </form>
-
-        <div id="sim-output" hidden>
-          <div class="section-head">
-            <h3 id="sim-title">Simulator</h3>
-            <div class="toolbar__actions">
-              <span class="mono-small" id="sim-meta"></span>
-              <button type="button" class="btn btn--small" id="btn-sim-restart">Restart</button>
-              <button type="button" class="btn btn--small btn--primary" id="btn-sim-download">Download SCORM/xAPI .zip</button>
-            </div>
-          </div>
-          <div id="sim-lessons"></div>
-          <div id="sim-stage" class="box" style="margin-top:var(--space-sm)"></div>
-        </div>
-      </div>
-
-      <div id="cw-generated-panel" class="box cw-output" hidden>
-        <div class="cw-creator__head">
-          <div>
-            <h2 id="cw-gen-title">Generated course</h2>
-            <p class="mono-small" id="cw-gen-meta"></p>
-          </div>
-          <div class="toolbar__actions">
-            <button type="button" class="btn" id="btn-cw-download-qti">Download QTI 2.1 .zip</button>
-            <button type="button" class="btn btn--primary" id="btn-cw-download">Download SCORM .zip</button>
-          </div>
-        </div>
-        <div class="split-2">
-          <div>
-            <h3>Modules</h3>
-            <div id="cw-gen-modules"></div>
-          </div>
-          <div>
-            <h3>LMS manifest (imsmanifest.xml)</h3>
-            <pre class="code-out" id="cw-gen-manifest"></pre>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-head">
-        <h2>Legacy library scan</h2>
-        <span class="hint">Rescue level states honestly what is possible</span>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Course</th>
-              <th>Source</th>
-              <th>Level</th>
-              <th>Reason</th>
-              <th>Effort</th>
-            </tr>
-          </thead>
-          <tbody id="cw-course-rows">
-            <tr><td colspan="5">Loading courses…</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="section-head">
-        <h2>Automated test robot results</h2>
-        <span class="hint" id="cw-robot-meta">Verifies score delivery to LMS</span>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Test path</th>
-              <th>Score</th>
-              <th>LMS status</th>
-              <th>Packet preview</th>
-              <th>Verified</th>
-            </tr>
-          </thead>
-          <tbody id="cw-robot-rows">
-            <tr><td colspan="5">Click Run test robot to verify paths.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ENGINE 5: AUDIO -->
-    <section id="view-audio" class="view" role="tabpanel" aria-label="Audio engine" hidden>
-      <div class="toolbar">
-        <div>
-          <h1>Audio Engine</h1>
-          <p class="sub">Six tracks across five languages from one approved source block, with claim checks and glossary.</p>
-        </div>
-        <div class="toolbar__actions">
-          <span class="proof-badge" id="audio-claim-badge">0 unsupported claims</span>
-        </div>
-      </div>
-
-      <div class="audio-grid" id="audio-tracks"></div>
-
-      <div class="section-head">
-        <h2>Live claim checker</h2>
-        <span class="hint">Verifies numeric facts and grounding against the active book</span>
-      </div>
-      <form id="audio-claim-form" class="box cw-form">
-        <label class="field-label" for="audio-claim-input">Paste an explanation script to verify against source (or generate one with your configured LLM)</label>
-        <textarea id="audio-claim-input" class="input cw-textarea" rows="2" placeholder="Example: The left ventricle wall is 25 mm thick and pumps blood through the aorta."></textarea>
-        <div class="cw-options">
-          <select id="audio-gen-lang" class="input" aria-label="Explanation language">
-            <option value="English">English</option>
-            <option value="Hindi">Hindi</option>
-            <option value="Kannada">Kannada</option>
-            <option value="Tamil">Tamil</option>
-            <option value="Telugu">Telugu</option>
-          </select>
-          <button type="button" class="btn" id="btn-audio-gen">Generate with LLM</button>
-          <button type="submit" class="btn btn--primary">Check claims</button>
-          <span id="audio-claim-result" class="mono-small" aria-live="polite"></span>
-        </div>
-      </form>
-
-      <div class="section-head">
-        <h2>Pronunciation glossary</h2>
-        <span class="hint">Standardized technical terms across all languages</span>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Term</th>
-              <th>Policy</th>
-              <th>Hindi</th>
-              <th>Kannada</th>
-              <th>Tamil</th>
-              <th>Telugu</th>
-            </tr>
-          </thead>
-          <tbody id="audio-glossary-rows"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ENGINE 6: ASK-THE-BOOK -->
-    <section id="view-ask" class="view" role="tabpanel" aria-label="Ask-the-book engine" hidden>
-      <div class="toolbar">
-        <div>
-          <h1>Ask-the-book Engine</h1>
-          <p class="sub">Answers only from retrieved Chapter 9 passages. Cites exact page and block, or refuses honestly.</p>
-        </div>
-      </div>
-
-      <form id="ask-form" class="ask-bar">
-        <input id="ask-input" class="input ask-bar__input" type="text" placeholder="Ask any question about your loaded content" required />
-        <button class="btn btn--primary" type="submit">Ask book</button>
-      </form>
-
-      <div id="ask-answer" class="box ask-answer">
-        <p>Ask a question to see grounded citations, figure highlight links, or an honest refusal.</p>
-      </div>
-
-      <div class="section-head">
-        <h2>Publisher insight question log</h2>
-        <span class="hint" id="ask-stats-hint">Tracks content gaps across reader questions</span>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Question</th>
-              <th>Answered</th>
-              <th>Sources</th>
-            </tr>
-          </thead>
-          <tbody id="ask-log-rows"></tbody>
-        </table>
-      </div>
-    </section>
+    <div class="section-head">
+      <h2>Shared activity log</h2>
+      <span class="hint">In-memory per serverless instance (connect Postgres for durable enterprise audit logs)</span>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Time</th><th>Actor</th><th>Engine</th><th>Action</th><th>Detail</th></tr></thead>
+        <tbody id="activity-rows"><tr><td colspan="5">Loading…</td></tr></tbody>
+      </table>
+    </div>
   </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("home");
+    const $ = (s) => document.querySelector(s);
+    function renderBookMeta() {
+      const b = CS.getActiveBook();
+      if (b) {
+        $("#active-book-meta").textContent = `Active: ${b.title} (${b.blocks.length} blocks, hash ${b.fingerprint})`;
+        $("#btn-book-clear").hidden = false;
+      } else {
+        $("#active-book-meta").textContent = "No file loaded yet. Upload DOCX, PDF, PPTX, EPUB, HTML, XML, MD, TXT, JSON, CSV, RST, LaTeX, or RTF.";
+        $("#btn-book-clear").hidden = true;
+      }
+    }
+    renderBookMeta();
 
-  <script src="./app.js"></script>
+    $("#book-load-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = $("#book-file").files[0];
+      if (!f) { $("#book-load-status").textContent = "Select a file first."; return; }
+      $("#book-load-status").textContent = "Parsing…";
+      try {
+        const content_base64 = await CS.readFileDataUrl(f);
+        const res = await CS.api("/api/book/load", { method: "POST", body: JSON.stringify({ filename: f.name, content_base64 }) });
+        CS.setActiveBook(res.book);
+        renderBookMeta();
+        $("#book-load-status").textContent = `Loaded ${res.book.title} (${res.book.blocks.length} blocks via ${res.extraction.method}).`;
+        loadOverview();
+      } catch (err) { $("#book-load-status").textContent = err.message; }
+    });
+    $("#btn-book-clear").addEventListener("click", () => {
+      CS.setActiveBook(null);
+      renderBookMeta();
+      $("#book-load-status").textContent = "Cleared active source.";
+    });
+    $("#btn-mcp").addEventListener("click", async () => {
+      const out = $("#mcp-out");
+      if (!out.hidden) { out.hidden = true; return; }
+      const d = await CS.api("/api/mcp/tools");
+      out.hidden = false;
+      out.innerHTML = `<div class="table-wrap" style="margin-top:var(--space-sm)"><table class="data-table"><thead><tr><th>Tool</th><th>Endpoint</th><th>Engine</th><th>Description</th></tr></thead><tbody>${d.tools.map((t) => `<tr><td><strong>${CS.esc(t.name)}</strong></td><td>${CS.esc(t.endpoint)}</td><td>${CS.esc(t.engine)}</td><td>${CS.esc(t.description)}</td></tr>`).join("")}</tbody></table></div>`;
+    });
+    $("#btn-delivery").addEventListener("click", async () => {
+      const pkg = await CS.api("/api/delivery/package");
+      CS.downloadBlob(JSON.stringify(pkg, null, 2), "ai-content-studio_delivery-report.json", "application/json");
+    });
+    async function loadOverview() {
+      try {
+        const d = await CS.api("/api/overview");
+        $("#activity-rows").innerHTML = (d.activity || []).map((a) => `<tr><td>${CS.esc(a.ts.slice(11, 19))}</td><td>${CS.esc(a.actor)}</td><td>${CS.esc(a.engine)}</td><td><span class="tag">${CS.esc(a.action)}</span></td><td>${CS.esc(a.detail)}</td></tr>`).join("");
+      } catch {
+        $("#activity-rows").innerHTML = '<tr><td colspan="5">Unable to load activity log.</td></tr>';
+      }
+    }
+    loadOverview();
+  </script>
 </body>
 </html>

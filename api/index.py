@@ -119,13 +119,36 @@ def _make_sample_delivery() -> dict:
     return out
 
 
+MAX_BODY_BYTES = 4 * 1024 * 1024  # 4 MB safe ceiling for serverless POST bodies
+
+
+def _cors_origin(headers) -> str:
+    import os
+    origin = (headers.get("Origin") or "").strip()
+    allowed_env = {o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()}
+    if not origin:
+        return ""
+    if origin.rstrip("/") in allowed_env or origin.endswith(".vercel.app") or origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
+        return origin
+    return ""
+
+
 class handler(BaseHTTPRequestHandler):
+    def _security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        allow = _cors_origin(self.headers)
+        if allow:
+            self.send_header("Access-Control-Allow-Origin", allow)
+            self.send_header("Vary", "Origin")
+
     def _send_json(self, code: int, payload: dict) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self._security_headers()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
@@ -133,6 +156,8 @@ class handler(BaseHTTPRequestHandler):
 
     def _read_body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY_BYTES:
+            raise OverflowError(f"Payload exceeds {MAX_BODY_BYTES // (1024 * 1024)} MB limit.")
         if not length:
             return {}
         try:
@@ -288,7 +313,11 @@ class handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self._resolve_path()
-        body = self._read_body()
+        try:
+            body = self._read_body()
+        except OverflowError as exc:
+            self._send_json(413, {"error": str(exc)})
+            return
         try:
             if path == "/api/book/load":
                 filename = str(body.get("filename", "uploaded.txt"))

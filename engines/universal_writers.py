@@ -139,12 +139,12 @@ def build_epub_bytes(book: Dict[str, Any]) -> bytes:
 
 
 def build_pdf_bytes(book: Dict[str, Any]) -> bytes:
-    """Write any Book Model into a minimal, valid PDF 1.4 document (pure Python, zero dependencies)."""
+    """Write any Book Model into a multi-page, valid PDF 1.4 document (pure Python, zero dependencies)."""
     def pdf_esc(s: str) -> str:
         clean = s.encode("latin-1", "replace").decode("latin-1")
         return clean.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
-    lines = [str(book.get("title", "Document"))]
+    lines = [str(book.get("title", "Document")), ""]
     for b in book.get("blocks", []):
         txt = str(b.get("text", "")).strip()
         while len(txt) > 84:
@@ -157,19 +157,31 @@ def build_pdf_bytes(book: Dict[str, Any]) -> bytes:
             lines.append(txt)
         lines.append("")
 
-    stream_lines = ["BT", "/F1 11 Tf", "50 760 Td", "15 TL"]
-    for ln in lines[:45]:
-        stream_lines.append(f"({pdf_esc(ln)}) Tj T*")
-    stream_lines.append("ET")
-    stream_data = "\n".join(stream_lines).encode("latin-1")
+    per_page = 46
+    pages = [lines[i : i + per_page] for i in range(0, max(1, len(lines)), per_page)]
 
-    objs = [
+    # Object 1: Catalog, Object 2: Pages, Object 3: Font, then (Page, Content) pairs
+    page_obj_ids = [4 + i * 2 for i in range(len(pages))]
+    kids_ref = " ".join(f"{pid} 0 R" for pid in page_obj_ids)
+    objs: List[bytes] = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
-        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-        f"5 0 obj\n<< /Length {len(stream_data)} >>\nstream\n".encode("ascii") + stream_data + b"\nendstream\nendobj\n",
+        f"2 0 obj\n<< /Type /Pages /Kids [{kids_ref}] /Count {len(pages)} >>\nendobj\n".encode("ascii"),
+        b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
     ]
+    for i, plines in enumerate(pages):
+        pid = 4 + i * 2
+        cid = pid + 1
+        stream_lines = ["BT", "/F1 10.5 Tf", "50 760 Td", "14.5 TL"]
+        for ln in plines:
+            stream_lines.append(f"({pdf_esc(ln)}) Tj T*")
+        stream_lines.append("ET")
+        sdata = "\n".join(stream_lines).encode("latin-1")
+        objs.append(
+            f"{pid} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {cid} 0 R >>\nendobj\n".encode("ascii")
+        )
+        objs.append(f"{cid} 0 obj\n<< /Length {len(sdata)} >>\nstream\n".encode("ascii") + sdata + b"\nendstream\nendobj\n")
+
     out = bytearray(b"%PDF-1.4\n")
     offsets = [0]
     for obj in objs:

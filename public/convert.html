@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Universal Converter: AI Content Studio</title>
+  <meta name="description" content="Convert any content two ways across 13 formats (DOCX, multi-page PDF, PPTX, EPUB 3.3, HTML, JATS XML, MD, TXT, JSON, CSV, RST, LaTeX, RTF) and repair EPUBs." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div>
+        <h1>Universal Converter</h1>
+        <p class="sub">13-format bidirectional conversion (including multi-page PDF 1.4, DOCX, PPTX, EPUB 3.3) plus EPUB/XHTML find-and-fix.</p>
+      </div>
+      <div class="toolbar__actions">
+        <select id="target" class="input" aria-label="Target format">
+          <option value="DOCX">DOCX (Word)</option>
+          <option value="PDF">PDF (multi-page)</option>
+          <option value="PPTX">PPTX (Slides)</option>
+          <option value="EPUB">EPUB 3.3</option>
+          <option value="HTML">HTML</option>
+          <option value="XML">XML (JATS)</option>
+          <option value="MD">Markdown</option>
+          <option value="TXT">Plain text</option>
+          <option value="JSON">JSON (Book Model)</option>
+          <option value="CSV">CSV (Rows)</option>
+          <option value="RST">RST</option>
+          <option value="TEX">LaTeX (.tex)</option>
+          <option value="RTF">RTF</option>
+        </select>
+        <button class="btn" id="btn-pf">Pre-flight</button>
+        <button class="btn btn--primary" id="btn-dl">Download file</button>
+      </div>
+    </div>
+
+    <div class="split-2">
+      <div class="box"><h2>Pre-flight report</h2><div id="pf-out">Run pre-flight on the active source before exporting.</div></div>
+      <div class="box"><h2>Preview</h2><pre class="code-out" id="preview">Select a text format to preview, or click Download file for any binary format.</pre></div>
+    </div>
+
+    <div class="section-head">
+      <h2>EPUB / XHTML find and fix</h2>
+      <button class="btn btn--primary" id="btn-fix">Run repair + proof</button>
+    </div>
+    <div class="box cw-output">
+      <label class="field-label" for="xhtml-in">Optional HTML/XHTML to repair (leave blank for built-in test sample)</label>
+      <textarea id="xhtml-in" class="input cw-textarea" rows="3" placeholder="Paste broken XHTML here…"></textarea>
+    </div>
+    <div class="box" id="fix-out">Repairs missing lang, missing identifier, skipped headings, missing alt, and broken internal links with SHA-256 prose-unchanged proof.</div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("convert");
+    const $ = (s) => document.querySelector(s);
+    $("#btn-pf").addEventListener("click", async () => {
+      const target = $("#target").value;
+      const body = { target };
+      const book = CS.getActiveBook();
+      if (book) body.book = book;
+      const r = await CS.api("/api/conversion/preflight", { method: "POST", body: JSON.stringify(body) });
+      $("#pf-out").innerHTML = `<p><strong>Target:</strong> ${CS.esc(r.target_format)} | <strong>Forecast:</strong> ${r.forecast_fidelity_percent}%</p>${r.findings.map((f) => `<p><span class="tag">${CS.esc(f.risk)}</span> p.${f.page}: ${CS.esc(f.finding)}</p>`).join("") || "<p>No structural hazards detected.</p>"}`;
+      if (["HTML", "XML", "MD", "TXT"].includes(target)) {
+        const c = await CS.api("/api/conversion/run", { method: "POST", body: JSON.stringify(body) });
+        $("#preview").textContent = c.content;
+      }
+    });
+    $("#btn-dl").addEventListener("click", async () => {
+      const target = $("#target").value;
+      const body = { target };
+      const book = CS.getActiveBook();
+      if (book) body.book = book;
+      const res = await fetch("/api/conversion/export-file", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!res.ok) return;
+      CS.downloadBlob(await res.blob(), `${book ? book.id : "document"}.${target.toLowerCase()}`);
+    });
+    $("#btn-fix").addEventListener("click", async () => {
+      const raw = $("#xhtml-in").value.trim();
+      const r = raw ? await CS.api("/api/conversion/epub-fix", { method: "POST", body: JSON.stringify({ raw_xhtml: raw }) }) : await CS.api("/api/conversion/epub-fix");
+      $("#fix-out").innerHTML = `<p><strong>Before:</strong> ${r.errors_before} | <strong>After:</strong> ${r.errors_after} | <span class="tag tag--ok">${r.text_unchanged_proof.identical ? "SHA-256 IDENTICAL" : "CHANGED"}</span></p><p class="mono-small">${CS.esc(r.text_unchanged_proof.before_fingerprint)} == ${CS.esc(r.text_unchanged_proof.after_fingerprint)}</p>`;
+    });
+  </script>
+</body>
+</html>

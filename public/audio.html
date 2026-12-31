@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Audio Studio: AI Content Studio</title>
+  <meta name="description" content="Six narration tracks in five languages with pronunciation glossary, WPM sentence timings, and numeric claim verification." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div><h1>Audio Studio</h1><p class="sub">Six tracks across five languages with glossary rules, WPM sentence timings, and source claim checks.</p></div>
+      <span class="proof-badge" id="badge">0 unsupported claims</span>
+    </div>
+    <div class="audio-grid" id="tracks"></div>
+    <div class="section-head"><h2>LLM explanation &amp; claim checker</h2><span class="hint">Verifies numbers against active source</span></div>
+    <form id="claim-form" class="box cw-form">
+      <textarea id="script" class="input cw-textarea" rows="3" placeholder="Paste or generate an explanation script…"></textarea>
+      <div class="cw-options">
+        <select id="lang" class="input" aria-label="Language"><option>English</option><option>Hindi</option><option>Kannada</option><option>Tamil</option><option>Telugu</option></select>
+        <button type="button" class="btn" id="btn-gen">Generate with LLM</button>
+        <button type="submit" class="btn btn--primary">Check claims</button>
+        <span class="mono-small" id="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("audio");
+    const $ = (s) => document.querySelector(s);
+    async function load() {
+      const book = CS.getActiveBook();
+      const d = book ? await CS.api("/api/audio", { method: "POST", body: JSON.stringify({ book }) }) : await CS.api("/api/audio");
+      $("#badge").textContent = `${d.unsupported_claims_total} unsupported claims`;
+      $("#tracks").innerHTML = d.tracks.map((t) => `<article class="audio-card"><div class="audio-card__head"><strong>${CS.esc(t.native_label)}</strong><span class="tag">${CS.esc(t.label_tag)}</span></div><p class="audio-card__script">${CS.esc(t.script)}</p><div class="audio-card__foot"><span>Claims: ${t.claim_check.supported}/${t.claim_check.supported + t.claim_check.unsupported}</span>${t.language === "English" ? `<button class="btn btn--small" data-say="${CS.esc(t.script)}">Preview</button>` : ""}</div></article>`).join("");
+      document.querySelectorAll("[data-say]").forEach((b) => b.addEventListener("click", () => { if ("speechSynthesis" in window) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(b.dataset.say)); } }));
+    }
+    $("#btn-gen").addEventListener("click", async () => {
+      $("#status").textContent = "Generating…";
+      try {
+        const body = { language: $("#lang").value, llm_config: CS.getLlmConfig() };
+        const book = CS.getActiveBook(); if (book) body.book = book;
+        const r = await CS.api("/api/audio/explain", { method: "POST", body: JSON.stringify(body) });
+        $("#script").value = r.script; $("#status").textContent = `Generated (${r.claim_check.unsupported} unsupported).`;
+      } catch (err) { $("#status").textContent = err.message; }
+    });
+    $("#claim-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = { script: $("#script").value.trim() }; const book = CS.getActiveBook(); if (book) body.book = book;
+      const r = await CS.api("/api/audio/check-claims", { method: "POST", body: JSON.stringify(body) });
+      $("#status").textContent = r.unsupported ? `Flagged ${r.unsupported} claim(s). Numbers: ${(r.unsupported_numbers || []).join(", ")}` : `Verified: ${r.supported} supported.`;
+    });
+    load();
+  </script>
+</body>
+</html>
