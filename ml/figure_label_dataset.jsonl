@@ -70,3 +70,57 @@
 {"text": "DORSAL", "kind": "orientation", "action": "keep", "box": [320, 18, 396, 40], "size": [720, 480]}
 {"text": "VENTRAL", "kind": "orientation", "action": "keep", "box": [320, 440, 404, 462], "size": [720, 480]}
 {"text": "Key: Blue = venous return", "kind": "key", "action": "keep", "box": [24, 434, 260, 460], "size": [720, 480]}
+{"text": "Parietooccipital sulcus", "kind": "label", "action": "remove", "box": [480, 120, 660, 146], "size": [720, 480]}
+{"text": "Aortic semilunar valve", "kind": "label", "action": "remove", "box": [440, 190, 610, 216], "size": [720, 480]}
+{"text": "Subclavian artery", "kind": "label", "action": "remove", "box": [420, 64, 560, 90], "size": [720, 480]}
+{"text": "Jugular vein", "kind": "label", "action": "remove", "box": [60, 96, 170, 122], "size": [720, 480]}
+{"text": "Biceps brachii", "kind": "label", "action": "remove", "box": [470, 220, 595, 246], "size": [720, 480]}
+{"text": "Quadriceps femoris", "kind": "label", "action": "remove", "box": [460, 280, 620, 306], "size": [720, 480]}
+{"text": "Sciatic nerve", "kind": "label", "action": "remove", "box": [70, 290, 180, 316], "size": [720, 480]}
+{"text": "Thyroid gland", "kind": "label", "action": "remove", "box": [490, 110, 610, 136], "size": [720, 480]}
+{"text": "Adrenal gland", "kind": "label", "action": "remove", "box": [60, 200, 180, 226], "size": [720, 480]}
+{"text": "Pancreatic duct", "kind": "label", "action": "remove", "box": [470, 250, 600, 276], "size": [720, 480]}
+{"text": "Alveolar sac", "kind": "label", "action": "remove", "box": [480, 240, 590, 266], "size": [720, 480]}
+{"text": "Bronchiole", "kind": "label", "action": "remove", "box": [80, 180, 180, 206], "size": [720, 480]}
+{"text": "Pericardium", "kind": "label", "action": "remove", "box": [490, 310, 600, 336], "size": [720, 480]}
+{"text": "Myocardium", "kind": "label", "action": "remove", "box": [490, 340, 600, 366], "size": [720, 480]}
+{"text": "Endocardium", "kind": "label", "action": "remove", "box": [60, 320, 180, 346], "size": [720, 480]}
+{"text": "SA node", "kind": "label", "action": "remove", "box": [90, 160, 165, 186], "size": [720, 480]}
+{"text": "AV node", "kind": "label", "action": "remove", "box": [110, 210, 185, 236], "size": [720, 480]}
+{"text": "Purkinje fibers", "kind": "label", "action": "remove", "box": [470, 355, 600, 381], "size": [720, 480]}
+{"text": "Epidermis", "kind": "label", "action": "remove", "box": [65, 120, 160, 146], "size": [720, 480]}
+{"text": "Dermis", "kind": "label", "action": "remove", "box": [70, 200, 140, 226], "size": [720, 480]}
+{"text": "Hair follicle", "kind": "label", "action": "remove", "box": [480, 180, 595, 206], "size": [720, 480]}
+{"text": "Chloroplast", "kind": "label", "action": "remove", "box": [470, 150, 580, 176], "size": [720, 480]}
+{"text": "Cell wall", "kind": "label", "action": "remove", "box": [60, 150, 150, 176], "size": [720, 480]}
+{"text": "Vacuole", "kind": "label", "action": "remove", "box": [490, 270, 570, 296], "size": [720, 480]}
+{"text": "Electron cloud", "kind": "label", "action": "remove", "box": [480, 110, 610, 136], "size": [720, 480]}
+{"text": "Proton", "kind": "label", "action": "remove", "box": [110, 190, 180, 216], "size": [720, 480]}
+{"text": "Neutron", "kind": "label", "action": "remove", "box": [110, 225, 188, 251], "size": [720, 480]}
+{"text": "Source: OpenStax Anatomy 2e", "kind": "copyright", "action": "keep", "box": [430, 442, 700, 466], "size": [720, 480]}
+{"text": "Adapted from Wikimedia Commons", "kind": "copyright", "action": "keep", "box": [420, 440, 700, 464], "size": [720, 480]}
+{"text": "Modified from OpenStax Biology", "kind": "copyright", "action": "keep", "box": [410, 440, 700, 464], "size": [720, 480]}
+{"text": "Licensed under CC BY-SA 4.0", "kind": "copyright", "action": "keep", "box": [430, 442, 696, 466], "size": [720, 480]}
+{"text": "Credit: WHO 2025", "kind": "copyright", "action": "keep", "box": [520, 440, 696, 464], "size": [720, 480]}
+{"text": "Fig. 9.1b Coronary circulation", "kind": "caption", "action": "keep", "box": [24, 422, 310, 446], "size": [720, 480]}
+{"text": "Figure 3.4 Transverse section", "kind": "caption", "action": "keep", "box": [24, 422, 300, 446], "size": [720, 480]}
+{"text": "Sagittal view", "kind": "caption", "action": "keep", "box": [24, 24, 150, 48], "size": [720, 480]}
+{"text": "Coronal section", "kind": "caption", "action": "keep", "box": [24, 24, 165, 48], "size": [720, 480]}
+{"text": "Dorsal view", "kind": "caption", "action": "keep", "box": [24, 24, 140, 48], "size": [720, 480]}
+{"text": "PROXIMAL", "kind": "orientation", "action": "keep", "box": [18, 220, 102, 242], "size": [720, 480]}
+{"text": "DISTAL", "kind": "orientation", "action": "keep", "box": [625, 220, 695, 242], "size": [720, 480]}
+{"text": "CEPHALIC", "kind": "orientation", "action": "keep", "box": [320, 18, 405, 40], "size": [720, 480]}
+{"text": "CAUDAL", "kind": "orientation", "action": "keep", "box": [324, 440, 396, 462], "size": [720, 480]}
+{"text": "Panel (a)", "kind": "reference", "action": "keep", "box": [22, 54, 100, 78], "size": [720, 480]}
+{"text": "(b)", "kind": "reference", "action": "keep", "box": [380, 54, 412, 78], "size": [720, 480]}
+{"text": "12 mm", "kind": "reference", "action": "keep", "box": [330, 340, 385, 362], "size": [720, 480]}
+{"text": "SVC", "kind": "reference", "action": "keep", "box": [275, 110, 310, 130], "size": [720, 480]}
+{"text": "IVC", "kind": "reference", "action": "keep", "box": [275, 330, 308, 350], "size": [720, 480]}
+{"text": "LV", "kind": "reference", "action": "keep", "box": [396, 300, 420, 320], "size": [720, 480]}
+{"text": "RV", "kind": "reference", "action": "keep", "box": [290, 300, 316, 320], "size": [720, 480]}
+{"text": "Key: Solid line = active transport", "kind": "key", "action": "keep", "box": [24, 434, 320, 460], "size": [720, 480]}
+{"text": "Dashed arrow = diffusion direction", "kind": "key", "action": "keep", "box": [24, 434, 330, 460], "size": [720, 480]}
+{"text": "Scale bar = 10 micrometers", "kind": "key", "action": "keep", "box": [24, 436, 260, 460], "size": [720, 480]}
+{"text": "Note: Not drawn to exact scale", "kind": "explanation", "action": "keep", "box": [24, 400, 300, 426], "size": [720, 480]}
+{"text": "Step 2: Filtered fluid enters collecting duct", "kind": "explanation", "action": "keep", "box": [24, 386, 400, 412], "size": [720, 480]}
+{"text": "Pressure gradient drives blood across valve", "kind": "explanation", "action": "keep", "box": [24, 380, 390, 406], "size": [720, 480]}

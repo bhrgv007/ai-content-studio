@@ -16,17 +16,22 @@ if _MODEL_PATH.is_file():
     except Exception:
         _LABEL_MODEL = None
 
-_VIEW_WORDS = ("view", "section", "figure", "fig", "table", "diagram")
+_VIEW_WORDS = ("view", "section", "figure", "fig", "table", "diagram", "circulation")
 _ORIENTATION_WORDS = {
     "SUPERIOR", "INFERIOR", "ANTERIOR", "POSTERIOR", "LATERAL", "MEDIAL",
-    "DORSAL", "VENTRAL", "PROXIMAL", "DISTAL", "LEFT", "RIGHT",
+    "DORSAL", "VENTRAL", "PROXIMAL", "DISTAL", "LEFT", "RIGHT", "CEPHALIC", "CAUDAL",
 }
+_ANAT_SUFFIX = (
+    "artery", "vein", "valve", "node", "nerve", "gland", "duct", "sulcus", "cortex",
+    "atrium", "ventricle", "lung", "bone", "muscle", "membrane", "fibers", "wall",
+    "follicle", "sac", "arch", "trunk", "bar", "cloud", "cell", "bronchus", "bronchiole",
+)
+_CREDIT_WORDS = ("copyright", "cc", "openstax", "wikimedia", "source", "adapted", "modified", "credit", "rights", "reserved", "press", "who")
+_KEY_WORDS = ("key", "legend", "scale", "dashed", "solid")
+_EXPLAIN_WORDS = ("step", "note", "drives", "enters", "diffuses", "varies", "occurs", "not drawn")
 
 
-def _score_remove_probability(text: str, box: List[int], size: List[int]) -> Optional[float]:
-    """Run inference using the trained L2 logistic regression weights in engines/label_model.json."""
-    if not _LABEL_MODEL:
-        return None
+def _extract_slm_features(text: str, box: List[int], size: List[int]) -> Dict[str, float]:
     raw = " ".join((text or "").split()).strip()
     low = raw.lower()
     words = re.findall(r"[a-z]+", low)
@@ -34,28 +39,52 @@ def _score_remove_probability(text: str, box: List[int], size: List[int]) -> Opt
     x1, y1, x2, y2 = [float(v) for v in (box or [0, 0, 40, 20])]
     cy = ((y1 + y2) / 2.0) / h
     bw = (x2 - x1) / w
-    feats = {
-        "has_copyright": 1.0 if any(t in low for t in ("©", "copyright", "cc by", "all rights reserved", "press")) else 0.0,
+    return {
+        "has_copyright": 1.0 if ("©" in raw or any(t in words for t in _CREDIT_WORDS)) else 0.0,
         "has_equals": 1.0 if "=" in raw else 0.0,
         "has_colon": 1.0 if ":" in raw else 0.0,
-        "is_all_upper": 1.0 if raw.isalpha() and raw.isupper() and len(raw) >= 3 else 0.0,
+        "has_key_word": 1.0 if any(t in words for t in _KEY_WORDS) else 0.0,
+        "has_explain_word": 1.0 if any(t in low for t in _EXPLAIN_WORDS) else 0.0,
+        "has_anat_word": 1.0 if any(t in _ANAT_SUFFIX for t in words) else 0.0,
+        "has_unit_num": 1.0 if re.search(r"\b\d+\s*(mm|cm|um|ml|kg|%)\b", low) else 0.0,
+        "is_panel_ref": 1.0 if re.match(r"^(panel\s*\([a-z0-9]+\)|\([a-z0-9]+\)|[a-z0-9]{1,3})$", low) else 0.0,
+        "is_all_upper": 1.0 if raw.isalpha() and raw.isupper() and len(raw) >= 2 else 0.0,
         "is_orient_word": 1.0 if low.strip(" .:,;") in {o.lower() for o in _ORIENTATION_WORDS} else 0.0,
-        "starts_fig_tbl": 1.0 if re.match(r"^(figure|fig\.?|table|step|note|key|legend)\b", low) else 0.0,
+        "starts_fig_tbl": 1.0 if re.match(r"^(figure|fig\.?|table)\b", low) else 0.0,
         "has_view_word": 1.0 if any(vw in words for vw in _VIEW_WORDS) else 0.0,
-        "is_short_token": 1.0 if len(raw) <= 2 else 0.0,
+        "is_short_token": 1.0 if len(raw) <= 3 else 0.0,
         "is_long_sentence": 1.0 if len(words) >= 5 else 0.0,
         "near_top_or_bottom_edge": 1.0 if (cy < 0.11 or cy > 0.88) else 0.0,
         "is_wide_box": 1.0 if bw > 0.36 else 0.0,
         "word_count_norm": min(1.0, len(words) / 6.0),
     }
+
+
+def _score_slm_v2(text: str, box: List[int], size: List[int]) -> tuple[Optional[float], Optional[str]]:
+    """Run inference using trained binary + 7-class kind weights in engines/label_model.json."""
+    if not _LABEL_MODEL:
+        return None, None
+    feats = _extract_slm_features(text, box, size)
     weights = _LABEL_MODEL.get("weights") or {}
-    z = float(_LABEL_MODEL.get("bias", 0.0)) + sum(float(weights.get(k, 0.0)) * v for k, v in feats.items())
+    z = float(_LABEL_MODEL.get("bias", 0.0)) + sum(float(weights.get(k, 0.0)) * feats.get(k, 0.0) for k in weights)
     z = max(-20.0, min(20.0, z))
-    return round(1.0 / (1.0 + math.exp(-z)), 3)
+    prob_remove = round(1.0 / (1.0 + math.exp(-z)), 3)
+
+    pred_kind = None
+    kinds = _LABEL_MODEL.get("kinds") or []
+    mc_w = _LABEL_MODEL.get("multiclass_weights") or {}
+    mc_b = _LABEL_MODEL.get("multiclass_biases") or {}
+    if kinds and mc_w:
+        scores = [
+            float(mc_b.get(c, 0.0)) + sum(float(mc_w.get(c, {}).get(k, 0.0)) * feats.get(k, 0.0) for k in mc_w.get(c, {}))
+            for c in kinds
+        ]
+        pred_kind = kinds[scores.index(max(scores))]
+    return prob_remove, pred_kind
 
 
 def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploaded.png", size: Optional[List[int]] = None) -> Dict[str, Any]:
-    """Label Agent: classify real OCR text boxes using trained label_model.json + deterministic house-rule guardrails."""
+    """Label Agent: classify real OCR text boxes using trained figure-label-slm-v2 + deterministic safety guardrails."""
     img_size = size or [720, 480]
     items: List[Dict[str, Any]] = []
     for idx, line in enumerate(ocr_lines):
@@ -68,7 +97,7 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
             continue
 
         x1, y1, x2, y2 = [int(round(v)) for v in box]
-        prob_remove = _score_remove_probability(raw_text, [x1, y1, x2, y2], img_size)
+        prob_remove, pred_kind = _score_slm_v2(raw_text, [x1, y1, x2, y2], img_size)
         low = raw_text.lower()
         up = raw_text.upper().strip(" .:,;")
 
@@ -84,8 +113,8 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
             kind, action, reason = "reference", "keep", "Short key reference token: kept per house rules"
         elif prob_remove is not None:
             action = "remove" if prob_remove >= 0.5 else "keep"
-            kind = "label" if action == "remove" else "caption"
-            reason = f"Trained SLM ({_LABEL_MODEL['name']}) p(remove)={prob_remove}"
+            kind = pred_kind or ("label" if action == "remove" else "caption")
+            reason = f"Trained SLM ({_LABEL_MODEL['name']}) p(remove)={prob_remove}, kind={kind}"
         else:
             kind, action, reason = "label", "remove", "Detected structure label: remove for clean version"
 
