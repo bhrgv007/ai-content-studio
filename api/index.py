@@ -25,7 +25,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -107,8 +107,21 @@ class handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self._send_json(200, {"ok": True})
 
+    def _resolve_path(self) -> str:
+        parsed = urlparse(self.path)
+        qs = parse_qs(parsed.query)
+        if "__route" in qs and qs["__route"]:
+            route = qs["__route"][0].lstrip("/")
+            return f"/api/{route}".rstrip("/")
+        path = parsed.path.rstrip("/") or "/"
+        if path == "/api/index.py":
+            orig = self.headers.get("x-forwarded-uri") or self.headers.get("x-matched-path") or ""
+            if orig and orig.startswith("/api/") and orig != "/api/index.py":
+                return urlparse(orig).path.rstrip("/")
+        return path
+
     def do_GET(self) -> None:
-        path = urlparse(self.path).path.rstrip("/") or "/"
+        path = self._resolve_path()
         try:
             if path == "/api/health":
                 self._send_json(200, {"status": "ok", "runtime": "python", "engines": 6})
@@ -160,7 +173,7 @@ class handler(BaseHTTPRequestHandler):
             self._send_json(500, {"error": str(exc)})
 
     def do_POST(self) -> None:
-        path = urlparse(self.path).path.rstrip("/") or "/"
+        path = self._resolve_path()
         body = self._read_body()
         try:
             if path == "/api/qa/compare":
