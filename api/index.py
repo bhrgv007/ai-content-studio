@@ -52,7 +52,10 @@ if str(ROOT) not in sys.path:
 from engines.ask_engine import ask_book, generate_quiz_me, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
 from engines.llm_adapter import chat_json, test_connection as test_llm_connection
+from engines.auth import auth_status, authenticate_header, has_role
+from engines.storage import storage_mode
 from engines.telemetry import get_telemetry_summary, record_llm_telemetry
+from engines.uploads import upload_status, worker_status
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
 from engines.canon_engine import build_canon_graph, check_draft_continuity
 from engines.universal_writers import (
@@ -287,7 +290,17 @@ class handler(BaseHTTPRequestHandler):
         path = self._resolve_path()
         try:
             if path == "/api/health":
-                self._send_json(200, {"status": "ok", "runtime": "python", "engines": 6})
+                self._send_json(200, {"status": "ok", "runtime": "python", "engines": 6, "storage": storage_mode(), "auth": auth_status()["mode"]})
+            elif path == "/api/infra/status":
+                self._send_json(
+                    200,
+                    {
+                        "storage": {"mode": storage_mode(), "durable": storage_mode() == "upstash-redis"},
+                        "auth": auth_status(),
+                        "uploads": upload_status(),
+                        "worker": worker_status(),
+                    },
+                )
             elif path == "/api/overview":
                 book_fp = compute_book_fingerprint(SAMPLE_BOOK)
                 qa = compare_books(SAMPLE_BOOK, _make_sample_delivery(), resolved_fingerprints=_RESOLVED_FPS, run_standards=True)
@@ -345,6 +358,7 @@ class handler(BaseHTTPRequestHandler):
                         "servers": [{"url": "https://ai-content-studio-two-woad.vercel.app"}],
                         "paths": {
                             "/api/health": {"get": {"summary": "Service health check"}},
+                            "/api/infra/status": {"get": {"summary": "Persistence, auth, upload, and worker readiness"}},
                             "/api/overview": {"get": {"summary": "Studio overview and activity log"}},
                             "/api/mcp/tools": {"get": {"summary": "MCP tool manifest for KAI/agents"}},
                             "/api/delivery/package": {"get": {"summary": "Governance report and measured telemetry"}},
@@ -459,6 +473,13 @@ class handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self._resolve_path()
+        identity = authenticate_header(self.headers.get("Authorization"))
+        if not identity["authenticated"]:
+            self._send_json(401, {"error": "Authentication required. Provide a valid Authorization: Bearer token.", "request_id": self._request_id()})
+            return
+        if path in ("/api/qa/resolve", "/api/qa/undo") and not has_role(identity, "editor"):
+            self._send_json(403, {"error": "Editor role required for this action.", "request_id": self._request_id()})
+            return
         if path in _LLM_PATHS and not _check_rate_limit(self._client_key()):
             self._send_json(429, {"error": f"Rate limit exceeded ({_LLM_RATE_LIMIT} LLM requests/min). Please retry shortly.", "request_id": self._request_id()})
             return

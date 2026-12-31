@@ -431,4 +431,31 @@ if __name__ == "__main__":
     assert get_telemetry_summary()["llm_calls"] == 500
     print("HARDENING CHECKS PASSED (SSRF/URL, XXE, zip-bomb, filename sanitization, telemetry cap)")
 
+    # Infra adapter checks (storage, auth RBAC, upload/worker status)
+    import os as _os
+    from engines.auth import authenticate_header, has_role, auth_status
+    from engines.storage import storage_mode, list_push_capped, list_get_json, set_add, set_members, set_remove
+    from engines.uploads import upload_status, worker_status
+
+    assert storage_mode() == "in-memory"
+    list_push_capped("test:list", {"k": 1}, max_len=2)
+    list_push_capped("test:list", {"k": 2}, max_len=2)
+    list_push_capped("test:list", {"k": 3}, max_len=2)
+    assert [x["k"] for x in list_get_json("test:list", 10)] == [3, 2]
+    set_add("test:set", "fp1")
+    assert "fp1" in set_members("test:set")
+    assert set_remove("test:set", "fp1") is True
+
+    with mock.patch.dict(_os.environ, {"STUDIO_AUTH_REQUIRED": "true", "STUDIO_API_TOKENS": "adm:admin:ws1,vw:viewer:ws1"}):
+        assert auth_status()["mode"] == "bearer-rbac"
+        assert not authenticate_header("")["authenticated"]
+        assert not authenticate_header("Bearer wrong")["authenticated"]
+        id_vw = authenticate_header("Bearer vw")
+        id_adm = authenticate_header("Bearer adm")
+        assert id_vw["authenticated"] and not has_role(id_vw, "editor")
+        assert id_adm["authenticated"] and has_role(id_adm, "admin")
+    assert upload_status()["max_upload_mb"] == 4
+    assert worker_status()["mode"] == "in-process-stdlib"
+    print("INFRA ADAPTER CHECKS PASSED (storage fallback, Bearer RBAC, upload/worker status)")
+
     print("ALL ENGINE TESTS PASSED")

@@ -1,0 +1,18 @@
+# External heavy-processing worker blueprint for AI Content Studio.
+# Deploy separately (Fly.io, Cloud Run, ECS, or on-prem GPU box) and set WORKER_BASE_URL on Vercel.
+#
+# Services provided:
+#   - Figure CV/OCR & LaMa inpainting (worker/figure_worker.py)
+#   - Future plug-ins: Docling PDF layout, lxml NISO JATS XSD, EPUBCheck, Ace by DAISY
+
+services:
+  studio-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - WORKER_PORT=8080
+      - WORKER_API_TOKEN=${WORKER_API_TOKEN:-change-me}
+    restart: unless-stopped
