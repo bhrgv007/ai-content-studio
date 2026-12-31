@@ -20,6 +20,17 @@ def validate_jats_xml(xml_str: str) -> Dict[str, Any]:
     warnings: List[Dict[str, str]] = []
     checks_passed: List[str] = []
 
+    # Block DTD / external entity declarations (XXE / billion-laughs protection)
+    upper_xml = (xml_str or "").upper()
+    if "<!DOCTYPE" in upper_xml or "<!ENTITY" in upper_xml:
+        return {
+            "valid": False,
+            "well_formed": False,
+            "errors": [{"code": "xml-dtd-blocked", "message": "DTD and ENTITY declarations are blocked for security."}],
+            "warnings": [],
+            "checks_passed": [],
+        }
+
     try:
         root = ET.fromstring(xml_str)
     except ET.ParseError as exc:

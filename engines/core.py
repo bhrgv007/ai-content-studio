@@ -124,16 +124,54 @@ def strip_markup(raw: str) -> str:
     return "\n".join(ln for ln in lines if ln)
 
 
+MAX_ZIP_ENTRIES = 200
+MAX_ZIP_ENTRY_BYTES = 5 * 1024 * 1024       # 5 MB per entry
+MAX_ZIP_TOTAL_BYTES = 15 * 1024 * 1024      # 15 MB total uncompressed
+MAX_BASE64_DECODED_BYTES = 4 * 1024 * 1024  # 4 MB decoded upload cap
+MAX_PDF_STREAM_BYTES = 2 * 1024 * 1024      # 2 MB per decompressed PDF stream
+
+
+def _read_zip_entry_safe(zf: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int = MAX_ZIP_ENTRY_BYTES) -> bytes:
+    """Read a zip entry with strict uncompressed-size ceiling to mitigate zip bombs."""
+    if info.file_size > max_bytes:
+        raise ValueError(f"Archive entry '{info.filename}' exceeds {max_bytes // (1024 * 1024)} MB safety limit.")
+    with zf.open(info, "r") as fh:
+        data = fh.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError(f"Archive entry '{info.filename}' expanded past {max_bytes // (1024 * 1024)} MB safety limit.")
+    return data
+
+
+def _decompress_pdf_stream_safe(stream: bytes, max_bytes: int = MAX_PDF_STREAM_BYTES) -> bytes:
+    try:
+        dec = zlib.decompressobj()
+        out = dec.decompress(stream, max_bytes)
+        if dec.unconsumed_tail:
+            return out[:max_bytes]
+        return out
+    except Exception:
+        return stream[:max_bytes]
+
+
 def extract_text_from_epub_bytes(data: bytes) -> str:
     chunks: List[str] = []
+    total_read = 0
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        names = [n for n in sorted(zf.namelist()) if n.lower().endswith((".xhtml", ".html", ".htm"))]
-        for name in names[:40]:
+        infos = [info for info in sorted(zf.infolist(), key=lambda i: i.filename) if info.filename.lower().endswith((".xhtml", ".html", ".htm"))]
+        if len(infos) > MAX_ZIP_ENTRIES:
+            raise ValueError(f"EPUB contains too many entries ({len(infos)} > {MAX_ZIP_ENTRIES}).")
+        for info in infos[:40]:
             try:
-                raw = zf.read(name).decode("utf-8", errors="ignore")
+                raw_bytes = _read_zip_entry_safe(zf, info)
+                total_read += len(raw_bytes)
+                if total_read > MAX_ZIP_TOTAL_BYTES:
+                    raise ValueError("EPUB exceeds total uncompressed size safety limit.")
+                raw = raw_bytes.decode("utf-8", errors="ignore")
                 cleaned = strip_markup(raw)
                 if len(cleaned) > 20:
                     chunks.append(cleaned)
+            except ValueError:
+                raise
             except Exception:
                 continue
     return "\n\n".join(chunks)
@@ -144,10 +182,7 @@ def extract_text_from_pdf_bytes(data: bytes) -> str:
     texts: List[str] = []
     for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, flags=re.S):
         stream = match.group(1)
-        try:
-            decoded = zlib.decompress(stream)
-        except Exception:
-            decoded = stream
+        decoded = _decompress_pdf_stream_safe(stream)
         for lit in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)", decoded):
             chunk = lit.group(1)
             try:
@@ -165,9 +200,13 @@ def extract_text_from_docx_bytes(data: bytes) -> str:
     """Extract ordered paragraphs from a .docx manuscript (pure Python zip + word/document.xml)."""
     paragraphs: List[str] = []
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        if "word/document.xml" not in zf.namelist():
+        if len(zf.infolist()) > MAX_ZIP_ENTRIES:
+            raise ValueError(f"DOCX contains too many entries ({len(zf.infolist())} > {MAX_ZIP_ENTRIES}).")
+        try:
+            info = zf.getinfo("word/document.xml")
+        except KeyError:
             return ""
-        raw = zf.read("word/document.xml").decode("utf-8", errors="ignore")
+        raw = _read_zip_entry_safe(zf, info).decode("utf-8", errors="ignore")
         for p_match in re.finditer(r"<w:p\b[^>]*>([\s\S]*?)</w:p>", raw):
             runs = [html.unescape(t) for t in re.findall(r"<w:t[^>]*>([\s\S]*?)</w:t>", p_match.group(1))]
             line = " ".join("".join(runs).split()).strip()
@@ -179,16 +218,25 @@ def extract_text_from_docx_bytes(data: bytes) -> str:
 def extract_text_from_pptx_bytes(data: bytes) -> str:
     """Extract ordered slide text from a .pptx deck (pure Python zip + XML <a:t> runs)."""
     slides: List[str] = []
+    total_read = 0
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        slide_names = [n for n in zf.namelist() if re.match(r"^ppt/slides/slide\d+\.xml$", n)]
-        slide_names.sort(key=lambda n: int(re.findall(r"slide(\d+)\.xml", n)[0]))
-        for idx, name in enumerate(slide_names, start=1):
+        if len(zf.infolist()) > MAX_ZIP_ENTRIES:
+            raise ValueError(f"PPTX contains too many entries ({len(zf.infolist())} > {MAX_ZIP_ENTRIES}).")
+        slide_infos = [i for i in zf.infolist() if re.match(r"^ppt/slides/slide\d+\.xml$", i.filename)]
+        slide_infos.sort(key=lambda i: int(re.findall(r"slide(\d+)\.xml", i.filename)[0]))
+        for idx, info in enumerate(slide_infos, start=1):
             try:
-                raw = zf.read(name).decode("utf-8", errors="ignore")
+                raw_bytes = _read_zip_entry_safe(zf, info)
+                total_read += len(raw_bytes)
+                if total_read > MAX_ZIP_TOTAL_BYTES:
+                    raise ValueError("PPTX exceeds total uncompressed size safety limit.")
+                raw = raw_bytes.decode("utf-8", errors="ignore")
                 runs = [html.unescape(m).strip() for m in re.findall(r"<a:t[^>]*>([\s\S]*?)</a:t>", raw)]
                 runs = [r for r in runs if r]
                 if runs:
                     slides.append(f"Slide {idx}: " + " ".join(runs))
+            except ValueError:
+                raise
             except Exception:
                 continue
     return "\n\n".join(slides)
@@ -209,6 +257,8 @@ def extract_raw_text(
             raw_bytes = base64.b64decode(b64)
         except Exception:
             raw_bytes = b""
+        if len(raw_bytes) > MAX_BASE64_DECODED_BYTES:
+            raise ValueError(f"Decoded upload exceeds {MAX_BASE64_DECODED_BYTES // (1024 * 1024)} MB safety limit.")
 
     if ext == "epub" and raw_bytes:
         text = extract_text_from_epub_bytes(raw_bytes)

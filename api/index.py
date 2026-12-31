@@ -34,7 +34,13 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
+import os
+import re
 import sys
+import threading
+import time
+import uuid
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -80,12 +86,63 @@ from engines.courseware_engine import (
 from engines.figure_engine import build_figure_package, classify_ocr_items
 from engines.qa_engine import audit_web_content_qa, compare_books, run_planted_error_self_test
 
+_STATE_LOCK = threading.Lock()
+_MAX_ACTIVITY_LOG = 200
+_MAX_RESOLVED_FPS = 1000
 _RESOLVED_FPS: set[str] = set()
 _ACTIVITY_LOG = [
     make_activity("system", "core", "lock_source", f"Locked {SAMPLE_BOOK['chapter']} ({compute_book_fingerprint(SAMPLE_BOOK)['fingerprint']})."),
     make_activity("qa-engine", "qa", "selftest_ready", "20-error planted QA benchmark ready (20/20 precision)."),
     make_activity("figure-engine", "figure", "layers_built", "Loaded 2 CC BY 4.0 figures (Heart 8 labels, Lungs 5 labels, 0 px changed outside mask)."),
 ]
+
+_LLM_RATE_LOCK = threading.Lock()
+_LLM_RATE_BUCKETS: dict[str, list[float]] = {}
+_LLM_RATE_LIMIT = int(os.environ.get("LLM_RATE_LIMIT_PER_MIN", "30"))
+_LLM_RATE_WINDOW_SEC = 60.0
+_LLM_PATHS = {
+    "/api/llm/test",
+    "/api/conversion/jats",
+    "/api/courseware/create",
+    "/api/courseware/simulator",
+    "/api/audio/explain",
+    "/api/narrator/analyze",
+    "/api/regulatory/analyze",
+    "/api/comic/translate",
+    "/api/canon/build",
+    "/api/canon/check",
+    "/api/ask",
+}
+
+
+def _log_activity(actor: str, engine: str, action: str, detail: str) -> None:
+    entry = make_activity(actor, engine, action, detail)
+    with _STATE_LOCK:
+        _ACTIVITY_LOG.insert(0, entry)
+        if len(_ACTIVITY_LOG) > _MAX_ACTIVITY_LOG:
+            del _ACTIVITY_LOG[_MAX_ACTIVITY_LOG:]
+
+
+def _sanitize_filename(name: str, fallback: str = "download") -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", str(name or "").strip()).strip("._-")
+    return (cleaned or fallback)[:80]
+
+
+def _check_rate_limit(client_key: str) -> bool:
+    now = time.monotonic()
+    cutoff = now - _LLM_RATE_WINDOW_SEC
+    with _LLM_RATE_LOCK:
+        hits = [t for t in _LLM_RATE_BUCKETS.get(client_key, []) if t > cutoff]
+        if len(hits) >= _LLM_RATE_LIMIT:
+            _LLM_RATE_BUCKETS[client_key] = hits
+            return False
+        hits.append(now)
+        _LLM_RATE_BUCKETS[client_key] = hits
+        if len(_LLM_RATE_BUCKETS) > 1000:
+            stale = [k for k, v in _LLM_RATE_BUCKETS.items() if not v or v[-1] <= cutoff]
+            for k in stale:
+                _LLM_RATE_BUCKETS.pop(k, None)
+    return True
 
 
 def _make_sample_delivery() -> dict:
@@ -137,14 +194,37 @@ def _cors_origin(headers) -> str:
 
 
 class handler(BaseHTTPRequestHandler):
+    def _request_id(self) -> str:
+        rid = getattr(self, "_req_id", None)
+        if not rid:
+            incoming = (self.headers.get("X-Request-Id") or "").strip()
+            rid = incoming if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", incoming) else uuid.uuid4().hex[:16]
+            self._req_id = rid
+        return rid
+
+    def _client_key(self) -> str:
+        fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        return fwd or (self.client_address[0] if self.client_address else "unknown")
+
     def _security_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("X-Request-Id", self._request_id())
         allow = _cors_origin(self.headers)
         if allow:
             self.send_header("Access-Control-Allow-Origin", allow)
             self.send_header("Vary", "Origin")
+
+    def _send_binary(self, raw: bytes, mime: str, filename: str) -> None:
+        safe_name = _sanitize_filename(filename, "export.bin")
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+        self.send_header("Content-Length", str(len(raw)))
+        self._security_headers()
+        self.end_headers()
+        self.wfile.write(raw)
 
     def _send_json(self, code: int, payload: dict) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -158,15 +238,24 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def _read_body(self) -> dict:
-        length = int(self.headers.get("Content-Length") or 0)
+        raw_len = self.headers.get("Content-Length")
+        try:
+            length = int(raw_len) if raw_len is not None else 0
+        except ValueError as exc:
+            raise ValueError("Invalid Content-Length header.") from exc
+        if length < 0:
+            raise ValueError("Negative Content-Length header.")
         if length > MAX_BODY_BYTES:
             raise OverflowError(f"Payload exceeds {MAX_BODY_BYTES // (1024 * 1024)} MB limit.")
         if not length:
             return {}
         try:
-            return json.loads(self.rfile.read(length).decode("utf-8"))
-        except Exception:
-            return {}
+            parsed = json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception as exc:
+            raise ValueError("Request body must be valid UTF-8 JSON.") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("Request body must be a JSON object.")
+        return parsed
 
     def _resolve_path(self) -> str:
         parsed = urlparse(self.path)
@@ -361,16 +450,25 @@ class handler(BaseHTTPRequestHandler):
             else:
                 self._send_json(404, {"error": f"Unknown GET endpoint: {path}"})
         except ValueError as exc:
-            self._send_json(400, {"error": str(exc)})
-        except Exception as exc:
-            self._send_json(500, {"error": str(exc)})
+            self._send_json(400, {"error": str(exc), "request_id": self._request_id()})
+        except RuntimeError as exc:
+            self._send_json(502, {"error": str(exc), "request_id": self._request_id()})
+        except Exception:
+            logging.exception("Unhandled GET error [%s] %s", self._request_id(), path)
+            self._send_json(500, {"error": "Internal server error.", "request_id": self._request_id()})
 
     def do_POST(self) -> None:
         path = self._resolve_path()
+        if path in _LLM_PATHS and not _check_rate_limit(self._client_key()):
+            self._send_json(429, {"error": f"Rate limit exceeded ({_LLM_RATE_LIMIT} LLM requests/min). Please retry shortly.", "request_id": self._request_id()})
+            return
         try:
             body = self._read_body()
         except OverflowError as exc:
-            self._send_json(413, {"error": str(exc)})
+            self._send_json(413, {"error": str(exc), "request_id": self._request_id()})
+            return
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc), "request_id": self._request_id()})
             return
         try:
             if path == "/api/book/load":
@@ -417,15 +515,21 @@ class handler(BaseHTTPRequestHandler):
                 fp = str(body.get("fingerprint", "")).strip()
                 reason = str(body.get("reason", "Expected difference approved by editor")).strip()
                 if fp:
-                    _RESOLVED_FPS.add(fp)
-                    _ACTIVITY_LOG.insert(0, make_activity("editor", "qa", "resolve", f"Resolved {fp[:8]}: {reason}"))
+                    with _STATE_LOCK:
+                        if len(_RESOLVED_FPS) >= _MAX_RESOLVED_FPS:
+                            _RESOLVED_FPS.pop()
+                        _RESOLVED_FPS.add(fp)
+                    _log_activity("editor", "qa", "resolve", f"Resolved {fp[:8]}: {reason}")
                 self._send_json(200, {"ok": True, "resolved_fingerprints": sorted(_RESOLVED_FPS), "activity": _ACTIVITY_LOG[:15]})
 
             elif path == "/api/qa/undo":
                 fp = str(body.get("fingerprint", "")).strip()
-                if fp and fp in _RESOLVED_FPS:
-                    _RESOLVED_FPS.remove(fp)
-                    _ACTIVITY_LOG.insert(0, make_activity("editor", "qa", "undo_resolve", f"Re-opened defect {fp[:8]}."))
+                if fp:
+                    with _STATE_LOCK:
+                        removed = fp in _RESOLVED_FPS
+                        _RESOLVED_FPS.discard(fp)
+                    if removed:
+                        _log_activity("editor", "qa", "undo_resolve", f"Re-opened defect {fp[:8]}.")
                 self._send_json(200, {"ok": True, "resolved_fingerprints": sorted(_RESOLVED_FPS), "activity": _ACTIVITY_LOG[:15]})
 
             elif path == "/api/figures/custom":
@@ -483,13 +587,7 @@ class handler(BaseHTTPRequestHandler):
                     raw = conv["content"].encode("utf-8")
                     mime = "text/plain; charset=utf-8"
                     ext = ext_map.get(fmt, "txt")
-                self.send_response(200)
-                self.send_header("Content-Type", mime)
-                self.send_header("Content-Disposition", f'attachment; filename="{base_name}.{ext}"')
-                self.send_header("Content-Length", str(len(raw)))
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(raw)
+                self._send_binary(raw, mime, f"{base_name}.{ext}")
 
             elif path == "/api/conversion/run":
                 fmt = str(body.get("target", "EPUB"))
@@ -555,13 +653,7 @@ class handler(BaseHTTPRequestHandler):
                 std = str(body.get("standard", sim.get("standard", "SCORM 1.2")))
                 raw = build_simulator_zip_bytes(sim, std)
                 fname = f"{sim.get('id', 'simulator')}.zip"
-                self.send_response(200)
-                self.send_header("Content-Type", "application/zip")
-                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
-                self.send_header("Content-Length", str(len(raw)))
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(raw)
+                self._send_binary(raw, "application/zip", fname)
 
             elif path == "/api/courseware/export-qti":
                 course = body.get("course")
@@ -570,13 +662,7 @@ class handler(BaseHTTPRequestHandler):
                     return
                 raw = build_qti21_zip_bytes(course)
                 fname = f"{course.get('id', 'assessment')}_qti21.zip"
-                self.send_response(200)
-                self.send_header("Content-Type", "application/zip")
-                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
-                self.send_header("Content-Length", str(len(raw)))
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(raw)
+                self._send_binary(raw, "application/zip", fname)
 
             elif path == "/api/courseware/export-scorm":
                 course = body.get("course")
@@ -586,13 +672,7 @@ class handler(BaseHTTPRequestHandler):
                 std = str(body.get("standard", course.get("standard", "SCORM 1.2")))
                 raw = build_scorm_zip_bytes(course, std)
                 fname = f"{course.get('id', 'course')}.zip"
-                self.send_response(200)
-                self.send_header("Content-Type", "application/zip")
-                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
-                self.send_header("Content-Length", str(len(raw)))
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(raw)
+                self._send_binary(raw, "application/zip", fname)
 
             elif path == "/api/courseware/robot":
                 std = str(body.get("standard", "SCORM 1.2"))
@@ -778,6 +858,9 @@ class handler(BaseHTTPRequestHandler):
             else:
                 self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
         except ValueError as exc:
-            self._send_json(400, {"error": str(exc)})
-        except Exception as exc:
-            self._send_json(500, {"error": str(exc)})
+            self._send_json(400, {"error": str(exc), "request_id": self._request_id()})
+        except RuntimeError as exc:
+            self._send_json(502, {"error": str(exc), "request_id": self._request_id()})
+        except Exception:
+            logging.exception("Unhandled POST error [%s] %s", self._request_id(), path)
+            self._send_json(500, {"error": "Internal server error.", "request_id": self._request_id()})

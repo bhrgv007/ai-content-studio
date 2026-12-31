@@ -389,4 +389,46 @@ if __name__ == "__main__":
     print("CANON GRAPH & CONTINUITY PASS (graph built + contradiction flagged with citation)")
 
     print("ADVANCED CORE CHECKS PASSED (QA align/rules, Conversion fidelity/CSV, xAPI, Audio timings, Ask Quiz-Me)")
+
+    # Hardening regression checks
+    import io as _io, zipfile as _zf
+    from engines.llm_adapter import validate_base_url
+    from engines.jats_engine import validate_jats_xml
+    from engines.core import extract_text_from_docx_bytes, MAX_ZIP_ENTRY_BYTES
+    from engines.telemetry import record_llm_telemetry, get_telemetry_summary
+    import api.index as api_mod
+
+    for bad_url in [
+        "http://openrouter.ai/api/v1",
+        "https://user:pass@openrouter.ai/api/v1",
+        "https://openrouter.ai:8443/api/v1",
+        "https://169.254.169.254/latest/meta-data",
+        "https://evil.example.com/v1",
+    ]:
+        try:
+            validate_base_url(bad_url)
+            raise AssertionError(f"Expected validate_base_url to reject {bad_url}")
+        except ValueError:
+            pass
+    assert validate_base_url("https://openrouter.ai/api/v1/") == "https://openrouter.ai/api/v1"
+
+    xxe = '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol">]><article/>'
+    xxe_res = validate_jats_xml(xxe)
+    assert not xxe_res["valid"] and xxe_res["errors"][0]["code"] == "xml-dtd-blocked"
+
+    zb = _io.BytesIO()
+    with _zf.ZipFile(zb, "w", compression=_zf.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", "A" * (MAX_ZIP_ENTRY_BYTES + 1024))
+    try:
+        extract_text_from_docx_bytes(zb.getvalue())
+        raise AssertionError("Expected zip-bomb protection to reject oversized docx entry")
+    except ValueError:
+        pass
+
+    assert api_mod._sanitize_filename('../evil"name\r\n.zip') == "evil_name_.zip"
+    for _ in range(520):
+        record_llm_telemetry("qa", {"model": "m", "latency_ms": 10, "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
+    assert get_telemetry_summary()["llm_calls"] == 500
+    print("HARDENING CHECKS PASSED (SSRF/URL, XXE, zip-bomb, filename sanitization, telemetry cap)")
+
     print("ALL ENGINE TESTS PASSED")

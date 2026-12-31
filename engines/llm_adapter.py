@@ -31,11 +31,18 @@ _DEFAULT_ALLOWED_HOSTS = {
 }
 
 
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MB cap on outbound LLM JSON responses
+
+
 def validate_base_url(base_url: str) -> str:
-    """Validate LLM base URL to block SSRF, plain HTTP, IP literals, and non-allowlisted hosts."""
+    """Validate LLM base URL to block SSRF, plain HTTP, IP literals, userinfo, non-443 ports, and non-allowlisted hosts."""
     parsed = urllib.parse.urlparse((base_url or "").strip())
     if parsed.scheme.lower() != "https":
         raise ValueError("LLM base URL must use https://")
+    if parsed.username or parsed.password:
+        raise ValueError("LLM base URL must not contain embedded credentials.")
+    if parsed.port not in (None, 443):
+        raise ValueError("LLM base URL must use standard HTTPS port 443.")
     host = (parsed.hostname or "").lower().rstrip(".")
     if not host:
         raise ValueError("LLM base URL is missing a valid hostname.")
@@ -114,14 +121,38 @@ def chat_json(
         method="POST",
     )
     t0 = time.monotonic()
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as err:
-        detail = err.read().decode("utf-8", errors="ignore")[:300]
-        raise RuntimeError(f"LLM API error ({err.code}): {detail}") from err
-    except Exception as exc:
-        raise RuntimeError(f"LLM request failed: {exc}") from exc
+    raw = None
+    last_err: Optional[Exception] = None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body_bytes = resp.read(MAX_RESPONSE_BYTES + 1)
+                if len(body_bytes) > MAX_RESPONSE_BYTES:
+                    raise RuntimeError("LLM response exceeded 2 MB safety limit.")
+                raw = json.loads(body_bytes.decode("utf-8"))
+                break
+        except urllib.error.HTTPError as err:
+            detail = err.read().decode("utf-8", errors="ignore")[:300]
+            if cfg["api_key"] and cfg["api_key"] in detail:
+                detail = detail.replace(cfg["api_key"], "[REDACTED]")
+            last_err = RuntimeError(f"LLM API error ({err.code}): {detail}")
+            if err.code in (429, 502, 503, 504) and attempt == 0:
+                time.sleep(0.6)
+                continue
+            raise last_err from err
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            msg = str(exc)
+            if cfg["api_key"] and cfg["api_key"] in msg:
+                msg = msg.replace(cfg["api_key"], "[REDACTED]")
+            last_err = RuntimeError(f"LLM request failed: {msg}")
+            if attempt == 0:
+                time.sleep(0.4)
+                continue
+            raise last_err from exc
+    if raw is None:
+        raise last_err or RuntimeError("LLM request failed.")
     latency_ms = round((time.monotonic() - t0) * 1000)
     usage = raw.get("usage") or {}
     telemetry = {
