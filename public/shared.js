@@ -10,6 +10,11 @@ window.CS = (() => {
     { href: "/simulator.html", id: "simulator", label: "Simulator" },
     { href: "/audio.html", id: "audio", label: "Audio" },
     { href: "/ask.html", id: "ask", label: "Ask" },
+    { href: "/canon.html", id: "canon", label: "Canon" },
+    { href: "/widget.html", id: "widget", label: "Diagram Quiz" },
+    { href: "/comic.html", id: "comic", label: "Comic" },
+    { href: "/narrator.html", id: "narrator", label: "Narrator" },
+    { href: "/regulatory.html", id: "regulatory", label: "Regulatory" },
   ];
 
   const FORMATS_ACCEPT = ".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf";

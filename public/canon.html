@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Canon Graph &amp; Continuity Checker: AI Content Studio</title>
+  <meta name="description" content="Ingest Books 1-2 or a series wiki into a structured Knowledge Graph of Canon and flag draft chapter continuity contradictions with exact citations." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div>
+        <h1>Canon Graph &amp; Continuity</h1>
+        <p class="sub">Ingest Books 1 and 2 (or a series wiki) to build a structured Knowledge Graph of entities, physical traits, timelines, and locations. Upload a new draft chapter to flag continuity contradictions with exact canon citations.</p>
+      </div>
+      <button class="btn" id="btn-dl-canon" disabled>Download Canon JSON</button>
+    </div>
+
+    <div class="box cw-output">
+      <h2>1. Ingest canon sources (Books 1 and 2 or series wiki)</h2>
+      <form id="canon-form" class="cw-form" style="margin-top:var(--space-xs)">
+        <div class="split-2">
+          <div>
+            <label class="field-label" for="canon-files">Upload 1 or more files (13 formats supported)</label>
+            <input id="canon-files" class="input" type="file" multiple accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
+          </div>
+          <div>
+            <label class="field-label" for="canon-paste">Or paste canon notes / wiki text</label>
+            <textarea id="canon-paste" class="input cw-textarea" rows="3" placeholder="Paste canon chapters, character sheets, or timeline notes…"></textarea>
+          </div>
+        </div>
+        <div class="cw-options">
+          <button type="submit" class="btn btn--primary">Build canon graph</button>
+          <span class="mono-small" id="canon-status" aria-live="polite">Configure LLM key on Courseware Model settings.</span>
+        </div>
+      </form>
+    </div>
+
+    <div id="graph-out" hidden>
+      <div class="stat-strip">
+        <div class="stat-cell"><span class="stat-label">Entities</span><strong class="stat-val" id="c-ent">0</strong></div>
+        <div class="stat-cell"><span class="stat-label">Timeline events</span><strong class="stat-val" id="c-time">0</strong></div>
+        <div class="stat-cell"><span class="stat-label">Locations</span><strong class="stat-val" id="c-loc">0</strong></div>
+        <div class="stat-cell"><span class="stat-label">Relations</span><strong class="stat-val" id="c-rel">0</strong></div>
+      </div>
+
+      <div class="split-2">
+        <div class="box">
+          <h2>Entities &amp; physical traits</h2>
+          <div class="table-wrap" style="margin-top:var(--space-xs)"><table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Traits</th><th>Citation</th></tr></thead><tbody id="ent-rows"></tbody></table></div>
+        </div>
+        <div class="box">
+          <h2>Timelines &amp; locations</h2>
+          <div class="table-wrap" style="margin-top:var(--space-xs)"><table class="data-table"><thead><tr><th>Item</th><th>When / Detail</th><th>Citation</th></tr></thead><tbody id="tl-rows"></tbody></table></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="box cw-output" style="margin-top:var(--space-md)">
+      <h2>2. Check new draft chapter for contradictions</h2>
+      <form id="draft-form" class="cw-form" style="margin-top:var(--space-xs)">
+        <div class="split-2">
+          <div>
+            <label class="field-label" for="draft-file">Upload draft chapter</label>
+            <input id="draft-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
+          </div>
+          <div>
+            <label class="field-label" for="draft-paste">Or paste draft chapter text</label>
+            <textarea id="draft-paste" class="input cw-textarea" rows="3" placeholder="Paste the new draft chapter to check against canon…"></textarea>
+          </div>
+        </div>
+        <div class="cw-options">
+          <button type="submit" class="btn btn--primary">Check continuity</button>
+          <span class="mono-small" id="draft-status" aria-live="polite"></span>
+        </div>
+      </form>
+    </div>
+
+    <div id="cont-out" hidden class="section-head"><h2>Contradictions found</h2><span class="hint" id="cont-meta"></span></div>
+    <div id="cont-wrap" hidden class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Severity</th><th>Category</th><th>Draft excerpt</th><th>Canon citation</th><th>Explanation</th></tr></thead>
+        <tbody id="cont-rows"></tbody>
+      </table>
+    </div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("canon");
+    const $ = (s) => document.querySelector(s);
+    let canonGraph = null;
+
+    function renderGraph(g) {
+      canonGraph = g;
+      $("#graph-out").hidden = false;
+      $("#btn-dl-canon").disabled = false;
+      $("#c-ent").textContent = g.counts.entities;
+      $("#c-time").textContent = g.counts.timelines;
+      $("#c-loc").textContent = g.counts.locations;
+      $("#c-rel").textContent = g.counts.relations;
+      $("#ent-rows").innerHTML = (g.entities || []).map((e) => `<tr><td><strong>${CS.esc(e.name)}</strong></td><td>${CS.esc(e.type)}</td><td>${CS.esc((e.traits || []).join(", "))}</td><td><span class="mono-small">${CS.esc(e.source_file)}: ${CS.esc(e.citation)}</span></td></tr>`).join("") || '<tr><td colspan="4">No entities extracted.</td></tr>';
+      const tl = (g.timelines || []).map((t) => `<tr><td><strong>${CS.esc(t.event)}</strong></td><td>${CS.esc(t.when)}</td><td><span class="mono-small">${CS.esc(t.source_file)}: ${CS.esc(t.citation)}</span></td></tr>`);
+      const loc = (g.locations || []).map((l) => `<tr><td><strong>${CS.esc(l.name)}</strong></td><td>${CS.esc(l.description)}</td><td><span class="mono-small">${CS.esc(l.source_file)}: ${CS.esc(l.citation)}</span></td></tr>`);
+      $("#tl-rows").innerHTML = tl.concat(loc).join("") || '<tr><td colspan="3">No timeline or location items extracted.</td></tr>';
+    }
+
+    $("#canon-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const sources = [];
+      for (const f of Array.from($("#canon-files").files || [])) {
+        sources.push({ filename: f.name, content_base64: await CS.readFileDataUrl(f) });
+      }
+      const pasted = $("#canon-paste").value.trim();
+      if (pasted) sources.push({ filename: "canon-notes.txt", content_text: pasted });
+      if (!sources.length) { $("#canon-status").textContent = "Upload canon files or paste canon notes first."; return; }
+      $("#canon-status").textContent = "Building Canon Knowledge Graph via LLM…";
+      try {
+        const g = await CS.api("/api/canon/build", { method: "POST", body: JSON.stringify({ sources, llm_config: CS.getLlmConfig() }) });
+        renderGraph(g);
+        $("#canon-status").textContent = `Built '${g.series_title}' (${g.counts.entities} entities, ${g.counts.timelines} events).`;
+      } catch (err) { $("#canon-status").textContent = err.message; }
+    });
+
+    $("#draft-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!canonGraph) { $("#draft-status").textContent = "Build a Canon Knowledge Graph first."; return; }
+      const payload = { canon_graph: canonGraph, llm_config: CS.getLlmConfig() };
+      const f = $("#draft-file").files[0];
+      const pasted = $("#draft-paste").value.trim();
+      if (f) { payload.draft_filename = f.name; payload.draft_base64 = await CS.readFileDataUrl(f); }
+      else if (pasted) { payload.draft_filename = "draft-chapter.txt"; payload.draft_text = pasted; }
+      else { $("#draft-status").textContent = "Upload or paste a draft chapter first."; return; }
+      $("#draft-status").textContent = "Checking continuity against canon…";
+      try {
+        const r = await CS.api("/api/canon/check", { method: "POST", body: JSON.stringify(payload) });
+        $("#cont-out").hidden = false;
+        $("#cont-wrap").hidden = false;
+        $("#cont-meta").textContent = `${r.count} contradiction(s) | verdict: ${r.verdict}`;
+        $("#cont-rows").innerHTML = r.contradictions.length
+          ? r.contradictions.map((c) => `<tr><td><span class="tag ${c.severity === "critical" ? "tag--critical" : "tag--major"}">${CS.esc(c.severity)}</span></td><td>${CS.esc(c.category)}</td><td>${CS.esc(c.draft_excerpt)}</td><td><span class="mono-small">${CS.esc(c.canon_source_file)}: ${CS.esc(c.canon_citation)}</span></td><td>${CS.esc(c.explanation)}</td></tr>`).join("")
+          : '<tr><td colspan="5">0 contradictions found. Draft matches canon.</td></tr>';
+        $("#draft-status").textContent = r.count ? `Flagged ${r.count} contradiction(s).` : "Clean: matches canon.";
+      } catch (err) { $("#draft-status").textContent = err.message; }
+    });
+
+    $("#btn-dl-canon").addEventListener("click", () => {
+      if (canonGraph) CS.downloadBlob(JSON.stringify(canonGraph, null, 2), `${canonGraph.id}.json`, "application/json");
+    });
+  </script>
+</body>
+</html>

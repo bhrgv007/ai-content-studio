@@ -350,5 +350,43 @@ if __name__ == "__main__":
         assert must in found_checks, f"Web QA missed check: {must}"
     print(f"WEB QA AUDIT PASS ({len(found_checks)} distinct issue types caught)")
 
+    # Canon Knowledge Graph & Continuity Contradiction Checker
+    from engines.canon_engine import build_canon_graph, check_draft_continuity
+    fake_graph_llm = {
+        "model": "openai/gpt-4o-mini",
+        "base_url": "https://openrouter.ai/api/v1",
+        "telemetry": {"latency_ms": 95, "total_tokens": 210},
+        "data": {
+            "series_title": "Test Saga",
+            "entities": [{"id": "e1", "name": "Mara", "type": "character", "traits": ["green eyes", "left-handed"], "source_file": "book1.txt", "citation": "Mara's green eyes narrowed."}],
+            "timelines": [{"event": "Bridge fell", "when": "Year 412", "source_file": "book1.txt", "citation": "The bridge fell in Year 412."}],
+            "locations": [{"name": "Ironhold", "description": "walled port city", "source_file": "book2.txt", "citation": "Ironhold stood by the sea."}],
+            "relations": [],
+        },
+    }
+    fake_check_llm = {
+        "model": "openai/gpt-4o-mini",
+        "base_url": "https://openrouter.ai/api/v1",
+        "telemetry": {"latency_ms": 90, "total_tokens": 180},
+        "data": {
+            "contradictions": [{
+                "severity": "critical",
+                "category": "trait",
+                "entity": "Mara",
+                "draft_excerpt": "Mara blinked her brown eyes.",
+                "canon_source_file": "book1.txt",
+                "canon_citation": "Mara's green eyes narrowed.",
+                "explanation": "Eye color changed from green to brown.",
+            }]
+        },
+    }
+    with mock.patch("engines.canon_engine.chat_json", return_value=fake_graph_llm):
+        cg = build_canon_graph(sources=[{"filename": "book1.txt", "content_text": "Mara's green eyes narrowed. The bridge fell in Year 412."}], llm_config={"api_key": "test"})
+    assert cg["counts"]["entities"] == 1 and cg["counts"]["timelines"] == 1
+    with mock.patch("engines.canon_engine.chat_json", return_value=fake_check_llm):
+        cc = check_draft_continuity(canon_graph=cg, draft_filename="ch3.txt", draft_text="Mara blinked her brown eyes.", llm_config={"api_key": "test"})
+    assert cc["count"] == 1 and cc["verdict"] == "contradictions_found"
+    print("CANON GRAPH & CONTINUITY PASS (graph built + contradiction flagged with citation)")
+
     print("ADVANCED CORE CHECKS PASSED (QA align/rules, Conversion fidelity/CSV, xAPI, Audio timings, Ask Quiz-Me)")
     print("ALL ENGINE TESTS PASSED")

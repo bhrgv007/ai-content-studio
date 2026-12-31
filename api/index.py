@@ -46,6 +46,7 @@ from engines.ask_engine import ask_book, generate_quiz_me, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
 from engines.llm_adapter import chat_json, test_connection as test_llm_connection
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
+from engines.canon_engine import build_canon_graph, check_draft_continuity
 from engines.universal_writers import (
     build_csv_bytes,
     build_docx_bytes,
@@ -576,6 +577,134 @@ class handler(BaseHTTPRequestHandler):
                 claims = check_claims_against_source(script, src_text)
                 _ACTIVITY_LOG.insert(0, make_activity("audio-engine", "audio", "llm_explain", f"Generated {lang} explanation via {llm_res['model']} ({claims['unsupported']} unsupported claims)."))
                 self._send_json(200, {"language": lang, "model": llm_res["model"], "script": script, "claim_check": claims})
+
+            elif path == "/api/narrator/analyze":
+                fname = str(body.get("filename") or "novel.txt")
+                ex = extract_raw_text(
+                    filename=fname,
+                    content_text=str(body.get("content_text") or ""),
+                    content_base64=str(body.get("content_base64") or ""),
+                )
+                if not ex["text"]:
+                    self._send_json(400, {"error": f"No extractable text found in {fname}."})
+                    return
+                llm_res = chat_json(
+                    system_prompt=(
+                        "You are an audiobook production director. From this novel manuscript excerpt, extract:\n"
+                        "1) character_voice_sheet: characters with traits, relationships, voice_direction, and estimated dialogue_count.\n"
+                        "2) pronunciation_guide: non-standard, invented, proper-noun, or foreign words with IPA, phonetic spelling, and language/origin note.\n"
+                        "Respond strictly with valid JSON:\n"
+                        '{"characters":[{"name":"...","traits":["..."],"relationships":"...","voice_direction":"...","dialogue_count":0}],"pronunciations":[{"word":"...","ipa":"/.../","phonetic":"...","note":"..."}]}'
+                    ),
+                    user_prompt=ex["text"][:7500],
+                    user_cfg=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                    timeout=50,
+                )
+                data = llm_res["data"]
+                _ACTIVITY_LOG.insert(0, make_activity("narrator-engine", "narrator", "voice_sheet", f"Analyzed '{fname}': {len(data.get('characters') or [])} characters, {len(data.get('pronunciations') or [])} terms."))
+                self._send_json(200, {"source": {"filename": fname, "format": ex["format"]}, "model": llm_res["model"], "characters": data.get("characters") or [], "pronunciations": data.get("pronunciations") or []})
+
+            elif path == "/api/regulatory/analyze":
+                chapters = body.get("chapters") or []
+                amendment = body.get("amendment") or {}
+                am_ex = extract_raw_text(
+                    filename=str(amendment.get("filename") or "amendment.pdf"),
+                    content_text=str(amendment.get("content_text") or ""),
+                    content_base64=str(amendment.get("content_base64") or ""),
+                )
+                if not am_ex["text"]:
+                    self._send_json(400, {"error": "Provide a regulatory amendment document or pasted text."})
+                    return
+                # Cheap-first retrieval: score each uploaded handbook chapter against amendment terms using IDF
+                from engines.core import compute_idf_weights
+                blocks = []
+                for idx, ch in enumerate(chapters):
+                    cex = extract_raw_text(
+                        filename=str(ch.get("filename") or f"chapter_{idx+1}.txt"),
+                        content_text=str(ch.get("content_text") or ""),
+                        content_base64=str(ch.get("content_base64") or ""),
+                    )
+                    if cex["text"]:
+                        blocks.append({"id": f"ch{idx+1}", "filename": str(ch.get("filename") or f"chapter_{idx+1}.txt"), "text": cex["text"]})
+                if not blocks:
+                    self._send_json(400, {"error": "Upload or paste at least one handbook chapter."})
+                    return
+                import re as _re
+                idf = compute_idf_weights(blocks)
+                am_toks = set(_re.findall(r"[a-z0-9]{4,}", am_ex["text"].lower()))
+                ranked = sorted(
+                    blocks,
+                    key=lambda b: sum(idf.get(t, 1.0) for t in (set(_re.findall(r"[a-z0-9]{4,}", b["text"].lower())) & am_toks)),
+                    reverse=True,
+                )[:6]
+                import json as _json
+                compact_chs = [{"chapter": b["filename"], "text": b["text"][:1100]} for b in ranked]
+                llm_res = chat_json(
+                    system_prompt=(
+                        "You are a regulatory compliance editor. Given handbook chapters and a new regulatory amendment, "
+                        "identify every impacted clause, explain why it is now outdated, and draft a side-by-side redlined update. "
+                        "Respond strictly with valid JSON:\n"
+                        '{"impacts":[{"chapter":"...","clause":"...","severity":"critical|major|minor","reason":"Why outdated","old_text":"Original clause","proposed_text":"Updated clause"}]}'
+                    ),
+                    user_prompt=f"AMENDMENT:\n{am_ex['text'][:3000]}\n\nCANDIDATE CHAPTERS:\n{_json.dumps(compact_chs, ensure_ascii=False)}",
+                    user_cfg=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                    timeout=55,
+                )
+                impacts = llm_res["data"].get("impacts") or []
+                _ACTIVITY_LOG.insert(0, make_activity("regulatory-engine", "regulatory", "impact_analysis", f"Scanned {len(blocks)} chapters against amendment: {len(impacts)} impacted clause(s)."))
+                self._send_json(200, {"chapters_scanned": len(blocks), "candidates_reviewed": len(ranked), "model": llm_res["model"], "impacts": impacts})
+
+            elif path == "/api/comic/translate":
+                bubbles = body.get("bubbles")
+                target_lang = str(body.get("target_language") or "Spanish").strip()
+                if not isinstance(bubbles, list) or not bubbles:
+                    self._send_json(400, {"error": "Provide a non-empty bubbles list."})
+                    return
+                compact = [
+                    {
+                        "id": str(b.get("id") or f"b{i+1}"),
+                        "text": str(b.get("text") or ""),
+                        "max_chars": max(6, int(b.get("max_chars") or len(str(b.get("text") or "")) + 4)),
+                    }
+                    for i, b in enumerate(bubbles)
+                ]
+                import json as _json
+                llm_res = chat_json(
+                    system_prompt=(
+                        f"You are a comic lettering translator. Translate each speech bubble into {target_lang}. "
+                        "STRICTLY respect each bubble's max_chars limit so the translated text fits cleanly inside the bubble geometry. "
+                        "Preserve tone, punchiness, and meaning. Respond strictly with valid JSON:\n"
+                        '{"translations": [{"id": "b1", "translated": "..."}]}'
+                    ),
+                    user_prompt=_json.dumps(compact, ensure_ascii=False),
+                    user_cfg=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                    timeout=35,
+                )
+                _ACTIVITY_LOG.insert(0, make_activity("comic-engine", "comic", "translate", f"Translated {len(compact)} bubble(s) to {target_lang}."))
+                self._send_json(200, {"target_language": target_lang, "model": llm_res["model"], "translations": llm_res["data"].get("translations") or []})
+
+            elif path == "/api/canon/build":
+                sources = body.get("sources")
+                if not isinstance(sources, list):
+                    self._send_json(400, {"error": "Provide a sources array of canon documents."})
+                    return
+                res = build_canon_graph(
+                    sources=sources,
+                    llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                )
+                _ACTIVITY_LOG.insert(0, make_activity("canon-engine", "canon", "build_graph", f"Built canon graph '{res['series_title']}' ({res['counts']['entities']} entities, {res['counts']['timelines']} events)."))
+                self._send_json(200, res)
+
+            elif path == "/api/canon/check":
+                res = check_draft_continuity(
+                    canon_graph=body.get("canon_graph") or {},
+                    draft_filename=str(body.get("draft_filename", "draft_chapter.txt")),
+                    draft_text=str(body.get("draft_text", "")),
+                    draft_base64=str(body.get("draft_base64", "")),
+                    llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                )
+                _ACTIVITY_LOG.insert(0, make_activity("canon-engine", "canon", "continuity_check", f"Checked '{res['draft']['filename']}': {res['count']} contradiction(s)."))
+                self._send_json(200, res)
 
             elif path == "/api/ask":
                 q = str(body.get("question", ""))

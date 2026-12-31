@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Interactive Diagram Widget Generator: AI Content Studio</title>
+  <meta name="description" content="Convert a static diagram PNG and its textbook explanation into a self-contained HTML5/SVG widget with hover inspection, layer toggles, and a 3-question click-the-part quiz." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div>
+        <h1>Interactive Diagram Widget</h1>
+        <p class="sub">Upload a static diagram PNG + surrounding explanation. Generates a standalone HTML5/SVG/JS widget with hover inspect, layer toggles, and a 3-question click-the-part micro-quiz.</p>
+      </div>
+      <button class="btn btn--primary" id="btn-dl" disabled>Download widget.html</button>
+    </div>
+
+    <div class="box cw-form">
+      <div class="split-2">
+        <div><label class="field-label" for="img-file">Upload diagram PNG / JPG / WebP</label><input id="img-file" class="input" type="file" accept="image/png,image/jpeg,image/webp" /></div>
+        <div><label class="field-label" for="ctx">Surrounding textbook explanation</label><textarea id="ctx" class="input cw-textarea" rows="3" placeholder="Paste the paragraph explaining the diagram parts…"></textarea></div>
+      </div>
+      <div class="cw-options">
+        <button type="button" class="btn btn--primary" id="btn-build">Build widget</button>
+        <span class="mono-small" id="status" aria-live="polite"></span>
+      </div>
+    </div>
+
+    <div id="out" class="box" hidden style="margin-top:var(--space-md)">
+      <div class="cw-creator__head">
+        <h2>Live widget preview</h2>
+        <div class="toolbar__actions">
+          <button type="button" class="btn btn--small" id="tog-hotspots">Toggle hotspots</button>
+          <button type="button" class="btn btn--small btn--primary" id="btn-quiz">Start 3-Q click quiz</button>
+        </div>
+      </div>
+      <p id="hover-info" class="mono-small">Hover a hotspot to inspect its label and textbook context.</p>
+      <div style="margin-top:var(--space-xs);position:relative;max-width:720px">
+        <svg id="preview-svg" viewBox="0 0 720 480" role="img" aria-label="Interactive diagram preview" style="width:100%;height:auto;border:var(--rule-bar) solid var(--color-ink);background:var(--color-paper-3)"></svg>
+      </div>
+    </div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("widget");
+    const $ = (s) => document.querySelector(s);
+    let dataUrl = "", parts = [], showHotspots = true, quizIdx = -1, quizScore = 0, widgetHtml = "";
+
+    function matchContext(label, ctx) {
+      const sents = (ctx || "").split(/(?<=[.!?])\s+/);
+      const hit = sents.find((s) => s.toLowerCase().includes(label.toLowerCase()));
+      return hit || `Labeled component: ${label}`;
+    }
+
+    function renderPreview() {
+      const svg = $("#preview-svg"), ns = "http://www.w3.org/2000/svg";
+      svg.innerHTML = `<image href="${dataUrl}" x="0" y="0" width="720" height="480" preserveAspectRatio="xMidYMid meet"/>`;
+      if (!showHotspots) return;
+      parts.forEach((p) => {
+        const c = document.createElementNS(ns, "circle");
+        c.setAttribute("cx", p.cx); c.setAttribute("cy", p.cy); c.setAttribute("r", "12");
+        c.setAttribute("fill", "var(--color-accent-2)"); c.setAttribute("fill-opacity", "0.75");
+        c.setAttribute("stroke", "var(--color-ink)"); c.setAttribute("stroke-width", "2");
+        c.style.cursor = "pointer";
+        c.addEventListener("mouseenter", () => { if (quizIdx < 0) $("#hover-info").textContent = `${p.text}: ${p.detail}`; });
+        c.addEventListener("click", () => {
+          if (quizIdx < 0) return;
+          const target = parts[quizIdx];
+          if (p.text === target.text) quizScore += 1;
+          quizIdx += 1;
+          if (quizIdx >= Math.min(3, parts.length)) {
+            $("#hover-info").textContent = `Quiz complete! Score: ${quizScore}/${Math.min(3, parts.length)}.`;
+            quizIdx = -1;
+          } else {
+            $("#hover-info").textContent = `Q${quizIdx + 1}/${Math.min(3, parts.length)}: Click "${parts[quizIdx].text}" on the diagram.`;
+          }
+        });
+        svg.appendChild(c);
+      });
+    }
+
+    function buildStandaloneHtml() {
+      const cs = getComputedStyle(document.documentElement);
+      const bg = cs.getPropertyValue("--color-paper").trim() || "Canvas";
+      const fg = cs.getPropertyValue("--color-ink").trim() || "CanvasText";
+      const card = cs.getPropertyValue("--color-paper-3").trim() || "Canvas";
+      const dot = cs.getPropertyValue("--color-accent-2").trim() || "gold";
+      const json = JSON.stringify({ dataUrl, parts: parts.slice(0, 12), bg, fg, card, dot }).replace(/<\//g, "<\\/");
+      return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Interactive Diagram Widget</title><style>:root{--bg:${bg};--fg:${fg};--card:${card};--p:24px;--s:8px;--m:12px}body{font-family:monospace;background:var(--bg);color:var(--fg);padding:var(--p);max-width:780px;margin:auto}button{padding:var(--s) var(--m);border:2px solid var(--fg);background:var(--card);font-weight:700;cursor:pointer;margin-right:var(--s)}svg{width:100%;height:auto;border:2px solid var(--fg);background:var(--card);margin-top:var(--m)}</style></head><body><h1>Interactive Diagram</h1><div><button id="t">Toggle hotspots</button><button id="q">Start 3-Q quiz</button></div><p id="i">Hover any dot to inspect.</p><svg id="s" viewBox="0 0 720 480" role="img" aria-label="Interactive diagram"></svg><script>const D=${json};let h=true,qi=-1,sc=0;function draw(){const s=document.getElementById("s"),ns="http://www.w3.org/2000/svg";s.innerHTML='<image href="'+D.dataUrl+'" width="720" height="480" preserveAspectRatio="xMidYMid meet"/>';if(!h)return;D.parts.forEach(p=>{const c=document.createElementNS(ns,"circle");c.setAttribute("cx",p.cx);c.setAttribute("cy",p.cy);c.setAttribute("r",12);c.setAttribute("fill",D.dot);c.setAttribute("fill-opacity","0.75");c.setAttribute("stroke",D.fg);c.setAttribute("stroke-width","2");c.onmouseenter=()=>{if(qi<0)i.textContent=p.text+": "+p.detail};c.onclick=()=>{if(qi<0)return;if(p.text===D.parts[qi].text)sc++;qi++;if(qi>=Math.min(3,D.parts.length)){i.textContent="Done: "+sc+"/"+Math.min(3,D.parts.length);qi=-1}else i.textContent="Q"+(qi+1)+": Click "+D.parts[qi].text};s.appendChild(c)})}const i=document.getElementById("i");document.getElementById("t").onclick=()=>{h=!h;draw()};document.getElementById("q").onclick=()=>{if(!D.parts.length)return;qi=0;sc=0;h=true;i.textContent="Q1: Click "+D.parts[0].text;draw()};draw();<\/script></body></html>`;
+    }
+
+    $("#btn-build").addEventListener("click", async () => {
+      const f = $("#img-file").files[0];
+      if (!f) { $("#status").textContent = "Upload a diagram image first."; return; }
+      if (!window.Tesseract) { $("#status").textContent = "OCR engine loading, retry in a moment."; return; }
+      $("#status").textContent = "Detecting labels and generating widget…";
+      dataUrl = await CS.readFileDataUrl(f);
+      const im = await new Promise((r) => { const x = new Image(); x.onload = () => r(x); x.src = dataUrl; });
+      const c = document.createElement("canvas"); c.width = 720; c.height = 480;
+      const ctx = c.getContext("2d"); const sc = Math.min(720 / im.naturalWidth, 480 / im.naturalHeight);
+      ctx.drawImage(im, (720 - im.naturalWidth * sc) / 2, (480 - im.naturalHeight * sc) / 2, im.naturalWidth * sc, im.naturalHeight * sc);
+      const res = await window.Tesseract.recognize(c.toDataURL("image/png"), "eng");
+      const ocrLines = ((res.data && res.data.lines) || []).filter((l) => l.text?.trim().length >= 2).map((l) => ({ text: l.text.trim(), confidence: l.confidence || 75, box: [l.bbox.x0, l.bbox.y0, l.bbox.x1, l.bbox.y1] }));
+      const cls = await CS.api("/api/figures/classify", { method: "POST", body: JSON.stringify({ filename: f.name, size: [720, 480], ocr_lines: ocrLines }) });
+      const expl = $("#ctx").value.trim();
+      parts = cls.figure.items.filter((i) => i.action === "remove").map((i) => ({ text: i.text, cx: Math.round((i.box[0] + i.box[2]) / 2), cy: Math.round((i.box[1] + i.box[3]) / 2), detail: matchContext(i.text, expl) }));
+      $("#out").hidden = false;
+      widgetHtml = buildStandaloneHtml();
+      $("#btn-dl").disabled = false;
+      renderPreview();
+      $("#status").textContent = `Ready: ${parts.length} interactive hotspot(s).`;
+    });
+    $("#tog-hotspots").addEventListener("click", () => { showHotspots = !showHotspots; renderPreview(); });
+    $("#btn-quiz").addEventListener("click", () => {
+      if (!parts.length) return;
+      quizIdx = 0; quizScore = 0; showHotspots = true;
+      $("#hover-info").textContent = `Q1/${Math.min(3, parts.length)}: Click "${parts[0].text}" on the diagram.`;
+      renderPreview();
+    });
+    $("#btn-dl").addEventListener("click", () => { if (widgetHtml) CS.downloadBlob(widgetHtml, "interactive-diagram-widget.html", "text/html"); });
+  </script>
+</body>
+</html>

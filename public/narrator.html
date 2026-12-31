@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Narrator Voice Sheet &amp; Pronunciation Guide: AI Content Studio</title>
+  <meta name="description" content="Extract a character voice sheet, flag invented/foreign words with IPA and phonetic spellings, and preview TTS audio for audiobook narrators." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div>
+        <h1>Narrator Voice Sheet</h1>
+        <p class="sub">Upload a novel manuscript to extract character voice sheets, flag non-standard/invented/foreign words, generate IPA + phonetic spellings, and play quick TTS reference clips.</p>
+      </div>
+      <button class="btn" id="btn-dl" disabled>Download JSON</button>
+    </div>
+
+    <div class="box cw-form">
+      <div class="split-2">
+        <div><label class="field-label" for="file">Upload novel manuscript (13 formats)</label><input id="file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" /></div>
+        <div><label class="field-label" for="paste">Or paste chapter text</label><textarea id="paste" class="input cw-textarea" rows="3" placeholder="Paste manuscript excerpt…"></textarea></div>
+      </div>
+      <div class="cw-options">
+        <button type="button" class="btn btn--primary" id="btn-run">Build voice sheet</button>
+        <span class="mono-small" id="status" aria-live="polite">Configure LLM key on Courseware Model settings.</span>
+      </div>
+    </div>
+
+    <div id="out" hidden class="split-2" style="margin-top:var(--space-md)">
+      <div class="box">
+        <h2>Character voice sheet</h2>
+        <div class="table-wrap" style="margin-top:var(--space-xs)"><table class="data-table"><thead><tr><th>Character</th><th>Traits &amp; direction</th><th>Dialogue</th></tr></thead><tbody id="char-rows"></tbody></table></div>
+      </div>
+      <div class="box">
+        <h2>IPA &amp; phonetic pronunciation guide</h2>
+        <div class="table-wrap" style="margin-top:var(--space-xs)"><table class="data-table"><thead><tr><th>Word</th><th>IPA / Phonetic</th><th>Audio</th></tr></thead><tbody id="pron-rows"></tbody></table></div>
+      </div>
+    </div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("narrator");
+    const $ = (s) => document.querySelector(s);
+    let lastData = null;
+    $("#btn-run").addEventListener("click", async () => {
+      const f = $("#file").files[0], pasted = $("#paste").value.trim(), book = CS.getActiveBook();
+      const payload = { llm_config: CS.getLlmConfig() };
+      if (f) { payload.filename = f.name; payload.content_base64 = await CS.readFileDataUrl(f); }
+      else if (pasted) { payload.filename = "manuscript.txt"; payload.content_text = pasted; }
+      else if (book) { payload.filename = book.chapter || "book.txt"; payload.content_text = book.blocks.map((b) => b.text).join("\n\n"); }
+      else { $("#status").textContent = "Upload or paste a manuscript first."; return; }
+      $("#status").textContent = "Analyzing characters & pronunciations…";
+      try {
+        const d = await CS.api("/api/narrator/analyze", { method: "POST", body: JSON.stringify(payload) });
+        lastData = d; $("#out").hidden = false; $("#btn-dl").disabled = false;
+        $("#char-rows").innerHTML = (d.characters || []).map((c) => `<tr><td><strong>${CS.esc(c.name)}</strong></td><td>${CS.esc((c.traits || []).join(", "))}<br/><span class="mono-small">${CS.esc(c.voice_direction || c.relationships || "")}</span></td><td>${c.dialogue_count ?? 0}</td></tr>`).join("") || '<tr><td colspan="3">None found.</td></tr>';
+        $("#pron-rows").innerHTML = (d.pronunciations || []).map((p) => `<tr><td><strong>${CS.esc(p.word)}</strong></td><td><span class="mono-small">${CS.esc(p.ipa)}</span><br/>${CS.esc(p.phonetic)}</td><td><button class="btn btn--small" data-say="${CS.esc(p.word)}">Play</button></td></tr>`).join("") || '<tr><td colspan="3">None found.</td></tr>';
+        document.querySelectorAll("[data-say]").forEach((b) => b.addEventListener("click", () => { if ("speechSynthesis" in window) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(b.dataset.say)); } }));
+        $("#status").textContent = `Done: ${d.characters.length} characters, ${d.pronunciations.length} words.`;
+      } catch (err) { $("#status").textContent = err.message; }
+    });
+    $("#btn-dl").addEventListener("click", () => { if (lastData) CS.downloadBlob(JSON.stringify(lastData, null, 2), "narrator-voice-sheet.json", "application/json"); });
+  </script>
+</body>
+</html>

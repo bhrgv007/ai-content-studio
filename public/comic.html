@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Comic Speech-Bubble Translator: AI Content Studio</title>
+  <meta name="description" content="Detect speech bubbles on a comic page, translate dialogue within bubble character limits, inpaint original text, and render translated comic lettering." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div>
+        <h1>Comic Translator</h1>
+        <p class="sub">Upload a comic page. Detects speech bubbles via OCR, translates dialogue with bubble character-length constraints via LLM, inpaints original text, and renders translated lettering.</p>
+      </div>
+      <div class="toolbar__actions">
+        <button class="btn" id="btn-json" disabled>Download JSON</button>
+        <button class="btn btn--primary" id="btn-png" disabled>Download PNG</button>
+      </div>
+    </div>
+
+    <div class="box cw-options">
+      <div><label class="field-label" for="comic-file">Comic page image</label><input id="comic-file" class="input" type="file" accept="image/png,image/jpeg,image/webp" /></div>
+      <div>
+        <label class="field-label" for="lang">Target language</label>
+        <select id="lang" class="input">
+          <option>Spanish</option><option>French</option><option>Hindi</option><option>Kannada</option><option>Tamil</option><option>Telugu</option><option>German</option><option>Japanese</option>
+        </select>
+      </div>
+      <button type="button" class="btn btn--primary" id="btn-run">Translate comic</button>
+      <span class="mono-small" id="status" aria-live="polite">Configure LLM key on Courseware Model settings.</span>
+    </div>
+
+    <div id="out" class="box" hidden style="margin-top:var(--space-md)">
+      <canvas id="comic-canvas" role="img" aria-label="Translated comic page preview" style="width:100%;max-width:860px;height:auto;border:var(--rule-bar) solid var(--color-ink);display:block"></canvas>
+      <div class="table-wrap" style="margin-top:var(--space-sm)">
+        <table class="data-table"><thead><tr><th>Bubble</th><th>Original</th><th>Max chars</th><th>Translated</th></tr></thead><tbody id="rows"></tbody></table>
+      </div>
+    </div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("comic");
+    const $ = (s) => document.querySelector(s);
+    let lastJson = null;
+
+    function wrapText(ctx, text, maxW) {
+      const words = (text || "").split(/\s+/); const lines = []; let cur = "";
+      words.forEach((w) => {
+        const test = cur ? `${cur} ${w}` : w;
+        if (ctx.measureText(test).width > maxW && cur) { lines.push(cur); cur = w; }
+        else cur = test;
+      });
+      if (cur) lines.push(cur);
+      return lines;
+    }
+
+    $("#btn-run").addEventListener("click", async () => {
+      const f = $("#comic-file").files[0];
+      if (!f) { $("#status").textContent = "Upload a comic page image first."; return; }
+      if (!window.Tesseract) { $("#status").textContent = "OCR engine loading, retry in a moment."; return; }
+      $("#status").textContent = "Detecting speech bubbles…";
+      try {
+        const dataUrl = await CS.readFileDataUrl(f);
+        const im = await new Promise((r) => { const x = new Image(); x.onload = () => r(x); x.src = dataUrl; });
+        const canvas = $("#comic-canvas"); canvas.width = im.naturalWidth; canvas.height = im.naturalHeight;
+        const ctx = canvas.getContext("2d"); ctx.drawImage(im, 0, 0);
+
+        const ocr = await window.Tesseract.recognize(dataUrl, "eng");
+        const paras = ((ocr.data && ocr.data.paragraphs) || []).filter((p) => p.text?.trim().length >= 2 && p.bbox);
+        const bubbles = paras.map((p, idx) => ({
+          id: `b${idx + 1}`,
+          text: p.text.replace(/\s+/g, " ").trim(),
+          box: [Math.max(0, Math.round(p.bbox.x0 - 6)), Math.max(0, Math.round(p.bbox.y0 - 6)), Math.min(im.naturalWidth, Math.round(p.bbox.x1 + 6)), Math.min(im.naturalHeight, Math.round(p.bbox.y1 + 6))],
+          max_chars: Math.max(8, Math.round(p.text.trim().length * 1.15)),
+        }));
+        if (!bubbles.length) { $("#status").textContent = "No speech bubbles detected on this page."; return; }
+
+        $("#status").textContent = `Translating ${bubbles.length} bubble(s) with character-length fit…`;
+        const tr = await CS.api("/api/comic/translate", { method: "POST", body: JSON.stringify({ bubbles, target_language: $("#lang").value, llm_config: CS.getLlmConfig() }) });
+        const tMap = {}; (tr.translations || []).forEach((t) => { tMap[t.id] = t.translated; });
+
+        bubbles.forEach((b) => {
+          const [x1, y1, x2, y2] = b.box;
+          const bw = Math.max(20, x2 - x1), bh = Math.max(20, y2 - y1);
+          const d = ctx.getImageData(Math.max(0, x1 - 2), Math.max(0, y1 - 2), 1, 1).data;
+          ctx.fillStyle = `rgb(${d[0]},${d[1]},${d[2]})`;
+          ctx.fillRect(x1, y1, bw, bh);
+
+          const txt = tMap[b.id] || b.text;
+          b.translated = txt;
+          let fs = Math.max(11, Math.min(26, Math.round(bh * 0.32)));
+          let lines = [];
+          while (fs >= 10) {
+            ctx.font = `700 ${fs}px "Comic Sans MS", "Chalkboard SE", cursive, sans-serif`;
+            lines = wrapText(ctx, txt, bw - 8);
+            if (lines.length * (fs * 1.2) <= bh) break;
+            fs -= 1;
+          }
+          ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--color-ink").trim() || "black";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          const startY = y1 + bh / 2 - ((lines.length - 1) * fs * 1.15) / 2;
+          lines.forEach((ln, i) => ctx.fillText(ln, x1 + bw / 2, startY + i * fs * 1.15));
+        });
+
+        lastJson = { target_language: $("#lang").value, model: tr.model, bubbles };
+        $("#out").hidden = false;
+        $("#btn-png").disabled = false;
+        $("#btn-json").disabled = false;
+        $("#rows").innerHTML = bubbles.map((b) => `<tr><td>${CS.esc(b.id)}</td><td>${CS.esc(b.text)}</td><td>${b.max_chars}</td><td><strong>${CS.esc(b.translated)}</strong></td></tr>`).join("");
+        $("#status").textContent = `Translated ${bubbles.length} bubble(s) to ${$("#lang").value}.`;
+      } catch (err) { $("#status").textContent = err.message; }
+    });
+    $("#btn-png").addEventListener("click", () => { $("#comic-canvas").toBlob((bl) => CS.downloadBlob(bl, "comic-translated.png", "image/png"), "image/png"); });
+    $("#btn-json").addEventListener("click", () => { if (lastJson) CS.downloadBlob(JSON.stringify(lastJson, null, 2), "comic-translation.json", "application/json"); });
+  </script>
+</body>
+</html>

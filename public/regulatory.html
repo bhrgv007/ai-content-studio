@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Regulatory Amendment Redline Tracker: AI Content Studio</title>
+  <meta name="description" content="Ingest handbook chapters and a regulatory amendment PDF to pinpoint impacted clauses and draft side-by-side redlined updates for editor sign-off." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div>
+        <h1>Regulatory Amendment Redline</h1>
+        <p class="sub">Ingest handbook chapters + a newly published regulatory amendment. IDF retrieval ranks candidate chapters, then the LLM pinpoints outdated clauses and drafts side-by-side redlines for editor sign-off.</p>
+      </div>
+      <button class="btn" id="btn-dl" disabled>Download redline JSON</button>
+    </div>
+
+    <div class="box cw-form">
+      <div class="split-2">
+        <div>
+          <label class="field-label" for="ch-files">Upload handbook chapters (multi-file)</label>
+          <input id="ch-files" class="input" type="file" multiple accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
+          <label class="field-label" for="ch-paste" style="margin-top:var(--space-xs)">Or paste handbook clauses</label>
+          <textarea id="ch-paste" class="input cw-textarea" rows="3" placeholder="Paste existing handbook chapter text…"></textarea>
+        </div>
+        <div>
+          <label class="field-label" for="am-file">Upload regulatory amendment PDF / file</label>
+          <input id="am-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
+          <label class="field-label" for="am-paste" style="margin-top:var(--space-xs)">Or paste amendment text</label>
+          <textarea id="am-paste" class="input cw-textarea" rows="3" placeholder="Paste new regulatory amendment…"></textarea>
+        </div>
+      </div>
+      <div class="cw-options">
+        <button type="button" class="btn btn--primary" id="btn-run">Draft redlines</button>
+        <span class="mono-small" id="status" aria-live="polite">Configure LLM key on Courseware Model settings.</span>
+      </div>
+    </div>
+
+    <div id="out" hidden style="margin-top:var(--space-md)">
+      <div class="section-head"><h2>Impacted clauses &amp; side-by-side redlines</h2><span class="hint" id="meta"></span></div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Severity</th><th>Clause</th><th>Why outdated</th><th>Old text</th><th>Proposed update</th><th>Sign-off</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("regulatory");
+    const $ = (s) => document.querySelector(s);
+    let lastData = null;
+    $("#btn-run").addEventListener("click", async () => {
+      const chapters = [];
+      for (const f of Array.from($("#ch-files").files || [])) chapters.push({ filename: f.name, content_base64: await CS.readFileDataUrl(f) });
+      const chPaste = $("#ch-paste").value.trim(); if (chPaste) chapters.push({ filename: "handbook-paste.txt", content_text: chPaste });
+      const af = $("#am-file").files[0], amPaste = $("#am-paste").value.trim();
+      const amendment = af ? { filename: af.name, content_base64: await CS.readFileDataUrl(af) } : { filename: "amendment.txt", content_text: amPaste };
+      if (!chapters.length || (!af && !amPaste)) { $("#status").textContent = "Provide at least one handbook chapter and the amendment."; return; }
+      $("#status").textContent = "Scanning chapters & drafting redlines…";
+      try {
+        const d = await CS.api("/api/regulatory/analyze", { method: "POST", body: JSON.stringify({ chapters, amendment, llm_config: CS.getLlmConfig() }) });
+        lastData = d; $("#out").hidden = false; $("#btn-dl").disabled = false;
+        $("#meta").textContent = `Scanned ${d.chapters_scanned} chapter(s), reviewed top ${d.candidates_reviewed} candidate(s), found ${d.impacts.length} impacted clause(s).`;
+        $("#rows").innerHTML = (d.impacts || []).map((i, idx) => `<tr><td><span class="tag ${i.severity === "critical" ? "tag--critical" : "tag--major"}">${CS.esc(i.severity)}</span></td><td><strong>${CS.esc(i.chapter)}</strong><br/><span class="mono-small">${CS.esc(i.clause)}</span></td><td>${CS.esc(i.reason)}</td><td>${CS.esc(i.old_text)}</td><td><strong>${CS.esc(i.proposed_text)}</strong></td><td><button class="btn btn--small" data-ok="${idx}">Approve</button></td></tr>`).join("") || '<tr><td colspan="6">No clauses impacted.</td></tr>';
+        document.querySelectorAll("[data-ok]").forEach((b) => b.addEventListener("click", () => { b.textContent = "Approved"; b.disabled = true; }));
+        $("#status").textContent = `Found ${d.impacts.length} impacted clause(s).`;
+      } catch (err) { $("#status").textContent = err.message; }
+    });
+    $("#btn-dl").addEventListener("click", () => { if (lastData) CS.downloadBlob(JSON.stringify(lastData, null, 2), "regulatory-redlines.json", "application/json"); });
+  </script>
+</body>
+</html>
