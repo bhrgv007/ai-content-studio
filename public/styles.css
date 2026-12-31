@@ -348,10 +348,33 @@ p { margin: 0 0 var(--space-sm); }
 .fig-export-bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-xs);
   padding: var(--space-xs) var(--space-sm);
   border-top: var(--rule-hair) solid var(--color-rule);
   background: var(--color-paper-3);
+}
+.fig-mask-input {
+  min-height: 32px;
+  padding: var(--space-2xs) var(--space-xs);
+  font-size: var(--text-xs);
+  flex: 1 1 150px;
+}
+.fig-tool-note {
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper-2);
+  font-size: var(--text-xs);
+  color: var(--color-ink-2);
+}
+.btn.is-tool-active {
+  background: var(--color-ink);
+  color: var(--color-accent-2);
+}
+#heart-svg.is-drawing {
+  cursor: crosshair;
+  touch-action: none;
 }
 
 .fig-side { display: grid; gap: var(--space-md); }

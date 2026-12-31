@@ -5,7 +5,10 @@
     figId: "fig-9-1",
     figData: null,
     figCustomImg: null,
+    figCustomEl: null,
     figCustomName: "",
+    figTool: "view",
+    figDrag: null,
     figVersion: "labelled",
     figTargetId: "t04",
     quizCurrent: null,
@@ -235,6 +238,42 @@
     linesG.innerHTML = "";
     labelsG.innerHTML = "";
 
+    // Sample local background colour around a mask box from the uploaded raster image
+    function sampleBgColor(box) {
+      if (!state.figCustomEl) return "#ffffff";
+      try {
+        const cw = 720, ch = 480;
+        const c = document.createElement("canvas");
+        c.width = cw;
+        c.height = ch;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, cw, ch);
+        const img = state.figCustomEl;
+        const scale = Math.min(cw / img.naturalWidth, ch / img.naturalHeight);
+        const dw = img.naturalWidth * scale;
+        const dh = img.naturalHeight * scale;
+        const dx = (cw - dw) / 2;
+        const dy = (ch - dh) / 2;
+        ctx.drawImage(img, dx, dy, dw, dh);
+        const [x1, y1, x2, y2] = box.map((v) => Math.round(v));
+        const pts = [
+          [Math.max(0, x1 - 3), Math.max(0, y1 - 3)],
+          [Math.min(cw - 1, x2 + 3), Math.max(0, y1 - 3)],
+          [Math.max(0, x1 - 3), Math.min(ch - 1, y2 + 3)],
+          [Math.min(cw - 1, x2 + 3), Math.min(ch - 1, y2 + 3)],
+        ];
+        let r = 0, g = 0, b = 0;
+        pts.forEach(([px, py]) => {
+          const d = ctx.getImageData(px, py, 1, 1).data;
+          r += d[0]; g += d[1]; b += d[2];
+        });
+        return `rgb(${Math.round(r / 4)}, ${Math.round(g / 4)}, ${Math.round(b / 4)})`;
+      } catch (e) {
+        return "#ffffff";
+      }
+    }
+
     // Swap base artwork cleanly between uploaded real figure OR open-source CC BY 4.0 diagrams
     if (state.figCustomImg) {
       artG.innerHTML = `<image href="${state.figCustomImg}" x="0" y="0" width="720" height="480" preserveAspectRatio="xMidYMid meet" />`;
@@ -312,7 +351,53 @@
       const hideText =
         item.action === "remove" &&
         (ver === "clean" || ver === "lines-only" || (ver === "label-off" && item.id === target));
-      if (!hideText) {
+
+      if (state.figCustomImg && item.action === "remove") {
+        // Real pixel-mask mode for uploaded flat images:
+        // erase baked-in label text with sampled border colour (zero pixels changed outside mask).
+        const [x1, y1, x2, y2] = item.box;
+        if (hideText) {
+          const eraseRect = document.createElementNS(svgNS, "rect");
+          eraseRect.setAttribute("x", x1);
+          eraseRect.setAttribute("y", y1);
+          eraseRect.setAttribute("width", Math.max(4, x2 - x1));
+          eraseRect.setAttribute("height", Math.max(4, y2 - y1));
+          eraseRect.setAttribute("fill", item.bg_fill || sampleBgColor(item.box));
+          labelsG.appendChild(eraseRect);
+
+          if (ver === "label-off" && item.id === target) {
+            const qbox = document.createElementNS(svgNS, "rect");
+            qbox.setAttribute("x", x1);
+            qbox.setAttribute("y", y1);
+            qbox.setAttribute("width", Math.max(16, x2 - x1));
+            qbox.setAttribute("height", Math.max(16, y2 - y1));
+            qbox.setAttribute("fill", "#1b2230");
+            labelsG.appendChild(qbox);
+            const qt = document.createElementNS(svgNS, "text");
+            qt.setAttribute("x", x1 + (x2 - x1) / 2);
+            qt.setAttribute("y", y1 + (y2 - y1) / 2 + 5);
+            qt.setAttribute("text-anchor", "middle");
+            qt.setAttribute("font-family", "Chivo Mono, monospace");
+            qt.setAttribute("font-size", "14");
+            qt.setAttribute("font-weight", "800");
+            qt.setAttribute("fill", "#f5c242");
+            qt.textContent = "?";
+            labelsG.appendChild(qt);
+          }
+        } else {
+          // Outline approved mask box gently when viewing Full so user can inspect placement
+          const outline = document.createElementNS(svgNS, "rect");
+          outline.setAttribute("x", x1);
+          outline.setAttribute("y", y1);
+          outline.setAttribute("width", Math.max(4, x2 - x1));
+          outline.setAttribute("height", Math.max(4, y2 - y1));
+          outline.setAttribute("fill", "none");
+          outline.setAttribute("stroke", "#335cff");
+          outline.setAttribute("stroke-width", "1.5");
+          outline.setAttribute("stroke-dasharray", "4 3");
+          labelsG.appendChild(outline);
+        }
+      } else if (!hideText) {
         const [x1, y1, x2, y2] = item.box;
         const rect = document.createElementNS(svgNS, "rect");
         rect.setAttribute("x", x1);
@@ -550,99 +635,39 @@
   });
   $("#btn-quiz-start").addEventListener("click", startQuiz);
   $("#btn-quiz-submit").addEventListener("click", () => checkQuizAnswer($("#quiz-select").value));
-  $("#fig-select").addEventListener("change", (e) => {
-    state.figCustomImg = null;
-    state.figCustomName = "";
-    $("#btn-fig-add-hint").hidden = true;
-    loadFigure(e.target.value);
-  });
+  function setFigTool(tool) {
+    state.figTool = state.figTool === tool ? "view" : tool;
+    $("#btn-fig-tool-erase").classList.toggle("is-tool-active", state.figTool === "erase");
+    $("#btn-fig-tool-part").classList.toggle("is-tool-active", state.figTool === "part");
+    $("#heart-svg").classList.toggle("is-drawing", state.figTool !== "view");
+    if (state.figTool === "erase") {
+      $("#fig-tool-note").textContent = "Erase mode active: drag a box over any baked-in label name on the image. Switching to A Clean or B Lines only will erase it with sampled background colour.";
+    } else if (state.figTool === "part") {
+      $("#fig-tool-note").textContent = "Part mask mode active: drag a box over a structure to cover it with a grey shape in D Part off.";
+    } else {
+      $("#fig-tool-note").textContent = "Tip: upload any real PNG/JPG figure, then click Draw erase mask and drag a box over each baked-in name to remove it.";
+    }
+  }
 
-  $("#fig-upload").addEventListener("change", async (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const dataUrl = await new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(String(r.result || ""));
-      r.onerror = () => reject(new Error("Image read failed"));
-      r.readAsDataURL(file);
-    });
-    state.figCustomImg = dataUrl;
-    state.figCustomName = file.name;
-    const customFig = {
-      figure: file.name,
-      title: `Uploaded figure: ${file.name}`,
-      size: [720, 480],
-      license: "User-supplied image",
-      source_type: "raster/svg upload",
-      items: [
-        {
-          id: "u01", text: "Uploaded image ready (click image to add label)",
-          box: [24, 24, 390, 50], kind: "caption", action: "keep",
-          reason: "Upload status note — replace by clicking image to add real labels",
-          leader: null, tips: [], part_area: null, confidence: 1.0, status: "approved",
-        },
-      ],
+  function svgPointFromEvent(e) {
+    const svg = $("#heart-svg");
+    const pt = svg.createSVGPoint();
+    const src = e.touches ? e.touches[0] : e;
+    pt.x = src.clientX;
+    pt.y = src.clientY;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return { x: 0, y: 0 };
+    const p = pt.matrixTransform(ctm.inverse());
+    return {
+      x: Math.round(Math.max(0, Math.min(720, p.x))),
+      y: Math.round(Math.max(0, Math.min(480, p.y))),
     };
-    const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: customFig }) });
-    state.figData = pkg;
-    state.figVersion = "labelled";
-    state.figTargetId = "";
-    $("#btn-fig-add-hint").hidden = false;
-    $("#fig-proof").textContent = "0 px changed outside mask";
-    $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
-    $("#fig-alt-text").textContent = pkg.alt_text_draft;
-    renderHeartSVG();
-    const tbody = $("#fig-item-rows");
-    tbody.innerHTML = pkg.figure.items.map((item) => `
-      <tr>
-        <td><strong>${esc(item.text)}</strong></td>
-        <td>${esc(item.kind)}</td>
-        <td><span class="tag">${esc(item.action)}</span></td>
-        <td>${esc(item.reason)}</td>
-        <td>${Math.round(item.confidence * 100)}%</td>
-        <td>Kept</td>
-      </tr>
-    `).join("");
-  });
+  }
 
-  $("#heart-svg").addEventListener("click", async (e) => {
-    if (!state.figCustomImg || state.quizCurrent) return;
-    const pt = $("#heart-svg").createSVGPoint();
-    pt.x = e.clientX;
-    pt.y = e.clientY;
-    const ctm = $("#heart-svg").getScreenCTM();
-    if (!ctm) return;
-    const loc = pt.matrixTransform(ctm.inverse());
-    const labelText = window.prompt("Enter label name for this structure:");
-    if (!labelText || !labelText.trim()) return;
-    const x = Math.round(Math.max(40, Math.min(680, loc.x)));
-    const y = Math.round(Math.max(40, Math.min(440, loc.y)));
-    const bx = x < 360 ? 28 : 500;
-    const by = Math.max(54, Math.min(410, y - 14));
-    const id = `u${Date.now().toString().slice(-4)}`;
-    const newItem = {
-      id,
-      text: labelText.trim(),
-      box: [bx, by, bx + Math.min(190, Math.max(96, labelText.trim().length * 9 + 24)), by + 28],
-      kind: "label",
-      action: "remove",
-      reason: "User-placed label with leader line",
-      leader: [[x < 360 ? bx + 110 : bx, by + 14], [x, y]],
-      tips: [[x, y]],
-      part_area: [[x - 28, y - 24], [x + 28, y - 24], [x + 28, y + 24], [x - 28, y + 24]],
-      confidence: 1.0,
-      status: "approved",
-    };
-    const items = [...state.figData.figure.items.filter((i) => i.id !== "u01"), newItem];
-    const fig = { ...state.figData.figure, items };
-    const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: fig }) });
-    state.figData = pkg;
-    state.figTargetId = id;
-    $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
-    $("#fig-alt-text").textContent = pkg.alt_text_draft;
+  function renderFigureTable(items) {
     const sel = $("#quiz-select");
-    sel.innerHTML = pkg.figure.items.filter((i) => i.action === "remove").map((i) => `<option value="${esc(i.text)}">${esc(i.text)}</option>`).join("");
-    $("#fig-item-rows").innerHTML = pkg.figure.items.map((item) => `
+    sel.innerHTML = items.filter((i) => i.action === "remove").map((i) => `<option value="${esc(i.text)}">${esc(i.text)}</option>`).join("");
+    $("#fig-item-rows").innerHTML = items.map((item) => `
       <tr>
         <td><strong>${esc(item.text)}</strong></td>
         <td>${esc(item.kind)}</td>
@@ -652,7 +677,8 @@
         <td>
           ${item.action === "remove"
             ? `<button class="btn btn--small" data-figtest="label-off" data-id="${esc(item.id)}">Hide label</button>
-               <button class="btn btn--small" data-figtest="part-off" data-id="${esc(item.id)}">Hide part</button>`
+               <button class="btn btn--small" data-figtest="part-off" data-id="${esc(item.id)}">Hide part</button>
+               <button class="btn btn--small" data-figdel="${esc(item.id)}">Remove</button>`
             : "Kept"}
         </td>
       </tr>
@@ -665,6 +691,152 @@
         renderHeartSVG();
       });
     });
+    $$("[data-figdel]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const itemsLeft = state.figData.figure.items.filter((i) => i.id !== btn.dataset.figdel);
+        const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: { ...state.figData.figure, items: itemsLeft } }) });
+        state.figData = pkg;
+        $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
+        renderFigureTable(pkg.figure.items);
+        renderHeartSVG();
+      });
+    });
+  }
+
+  $("#fig-select").addEventListener("change", (e) => {
+    state.figCustomImg = null;
+    state.figCustomEl = null;
+    state.figCustomName = "";
+    setFigTool("view");
+    loadFigure(e.target.value);
+  });
+
+  $("#btn-fig-tool-erase").addEventListener("click", () => setFigTool("erase"));
+  $("#btn-fig-tool-part").addEventListener("click", () => setFigTool("part"));
+  $("#btn-fig-clear-masks").addEventListener("click", async () => {
+    if (!state.figData) return;
+    const kept = state.figData.figure.items.filter((i) => i.action !== "remove");
+    const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: { ...state.figData.figure, items: kept } }) });
+    state.figData = pkg;
+    state.figVersion = "labelled";
+    syncVersionButtons();
+    $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
+    renderFigureTable(pkg.figure.items);
+    renderHeartSVG();
+  });
+
+  $("#fig-upload").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const dataUrl = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ""));
+      r.onerror = () => reject(new Error("Image read failed"));
+      r.readAsDataURL(file);
+    });
+    const imgEl = await new Promise((resolve) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => resolve(null);
+      im.src = dataUrl;
+    });
+    state.figCustomImg = dataUrl;
+    state.figCustomEl = imgEl;
+    state.figCustomName = file.name;
+    const customFig = {
+      figure: file.name,
+      title: `Uploaded figure: ${file.name}`,
+      size: [720, 480],
+      license: "User-supplied image",
+      source_type: "raster/svg upload",
+      items: [],
+    };
+    const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: customFig }) });
+    state.figData = pkg;
+    state.figVersion = "labelled";
+    state.figTargetId = "";
+    $("#fig-proof").textContent = "0 px changed outside mask";
+    $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
+    $("#fig-alt-text").textContent = pkg.alt_text_draft;
+    syncVersionButtons();
+    renderFigureTable([]);
+    renderHeartSVG();
+    setFigTool("erase");
+  });
+
+  const heartSvg = $("#heart-svg");
+  heartSvg.addEventListener("pointerdown", (e) => {
+    if (state.figTool === "view" || !state.figData) return;
+    e.preventDefault();
+    const p = svgPointFromEvent(e);
+    state.figDrag = { x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+  });
+  heartSvg.addEventListener("pointermove", (e) => {
+    if (!state.figDrag) return;
+    const p = svgPointFromEvent(e);
+    state.figDrag.x2 = p.x;
+    state.figDrag.y2 = p.y;
+    let preview = document.getElementById("drag-preview-rect");
+    if (!preview) {
+      preview = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      preview.id = "drag-preview-rect";
+      preview.setAttribute("fill", state.figTool === "part" ? "rgba(140,147,160,0.45)" : "rgba(51,92,255,0.22)");
+      preview.setAttribute("stroke", "#1b2230");
+      preview.setAttribute("stroke-width", "2");
+      preview.setAttribute("stroke-dasharray", "5 3");
+      heartSvg.appendChild(preview);
+    }
+    const rx = Math.min(state.figDrag.x1, state.figDrag.x2);
+    const ry = Math.min(state.figDrag.y1, state.figDrag.y2);
+    preview.setAttribute("x", rx);
+    preview.setAttribute("y", ry);
+    preview.setAttribute("width", Math.max(2, Math.abs(state.figDrag.x2 - state.figDrag.x1)));
+    preview.setAttribute("height", Math.max(2, Math.abs(state.figDrag.y2 - state.figDrag.y1)));
+  });
+  window.addEventListener("pointerup", async () => {
+    if (!state.figDrag) return;
+    const d = state.figDrag;
+    state.figDrag = null;
+    const preview = document.getElementById("drag-preview-rect");
+    if (preview) preview.remove();
+
+    const x1 = Math.min(d.x1, d.x2);
+    const y1 = Math.min(d.y1, d.y2);
+    const x2 = Math.max(d.x1, d.x2);
+    const y2 = Math.max(d.y1, d.y2);
+    if (x2 - x1 < 8 || y2 - y1 < 8) return;
+
+    const existing = state.figData.figure.items.filter((i) => i.action === "remove");
+    const typed = $("#fig-mask-name").value.trim();
+    const labelText = typed || `Label ${existing.length + 1}`;
+    $("#fig-mask-name").value = "";
+    const id = `m${Date.now().toString().slice(-4)}`;
+    const box = [x1, y1, x2, y2];
+    const cx = Math.round((x1 + x2) / 2);
+    const cy = Math.round((y1 + y2) / 2);
+    const newItem = {
+      id,
+      text: labelText,
+      box,
+      kind: state.figTool === "part" ? "part" : "label",
+      action: "remove",
+      reason: state.figTool === "part" ? "User-drawn part mask (grey shape in D Part off)" : "User-drawn label erase mask (filled with sampled border colour)",
+      leader: null,
+      tips: [[cx, cy]],
+      part_area: [[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
+      confidence: 1.0,
+      status: "approved",
+    };
+    const items = [...state.figData.figure.items, newItem];
+    const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: { ...state.figData.figure, items } }) });
+    state.figData = pkg;
+    state.figTargetId = id;
+    state.figVersion = state.figTool === "part" ? "part-off" : "clean";
+    syncVersionButtons();
+    $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
+    $("#fig-alt-text").textContent = pkg.alt_text_draft;
+    $("#fig-tool-note").textContent = `Added mask "${labelText}". Viewing ${state.figVersion === "clean" ? "A Clean (erased)" : "D Part off (grey shape)"}. Draw more masks or click Download PNG.`;
+    renderFigureTable(pkg.figure.items);
     renderHeartSVG();
   });
 
