@@ -176,22 +176,31 @@ def ask_book(question: str, language: str = "en", book: Dict[str, Any] | None = 
 
 
 def generate_quiz_me(book: Dict[str, Any] | None = None, count: int = 3) -> List[Dict[str, Any]]:
-    """Quiz-Me mode: generate active-recall prompts grounded in the active book's highest-IDF terms."""
+    """Quiz-Me mode: generate active-recall prompts grounded in the active book's highest-IDF domain terms."""
     active = book or SAMPLE_BOOK
     idf = compute_idf_weights(active["blocks"])
     questions: List[Dict[str, Any]] = []
     for b in active["blocks"]:
         if b["type"] != "paragraph" or len(questions) >= count:
             continue
-        toks = sorted(set(_tokens(b["text"])), key=lambda t: idf.get(t, 1.0), reverse=True)
+        raw_toks = [t for t in set(_tokens(b["text"])) if len(t) >= 5]
+        if not raw_toks:
+            raw_toks = list(set(_tokens(b["text"])))
+        toks = sorted(raw_toks, key=lambda t: (idf.get(t, 1.0), len(t)), reverse=True)
         if not toks:
             continue
         target = toks[0]
         clue = re.sub(rf"\b{re.escape(target)}\b", "______", b["text"], count=1, flags=re.I)
+        # Ensure the blank is always visible even on long paragraphs
+        pos = clue.find("______")
+        if pos > 180:
+            clue = "…" + clue[max(0, pos - 90) : pos + 130]
+        else:
+            clue = clue[:240]
         questions.append({
             "source_block": b["id"],
             "page": b["page"],
-            "prompt": f"Fill in the key term from p.{b['page']}: {clue[:200]}",
+            "prompt": f"Fill in the key term from p.{b['page']}: {clue}",
             "answer": target,
         })
     return questions

@@ -186,6 +186,12 @@ class handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self._send_json(200, {"ok": True})
 
+    def do_HEAD(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self._security_headers()
+        self.end_headers()
+
     def do_GET(self) -> None:
         path = self._resolve_path()
         try:

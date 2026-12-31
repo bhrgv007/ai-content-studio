@@ -1,17 +1,17 @@
-/* Shared runtime for all segregated AI Content Studio pages. */
+/* Shared runtime + global Model Settings modal for all 14 segregated AI Content Studio pages. */
 window.CS = (() => {
   const PAGES = [
     { href: "/", id: "home", label: "Home" },
     { href: "/qa.html", id: "qa", label: "QA" },
     { href: "/figure.html", id: "figure", label: "Figures" },
     { href: "/convert.html", id: "convert", label: "Convert" },
-    { href: "/jats.html", id: "jats", label: "JATS XML" },
+    { href: "/jats.html", id: "jats", label: "JATS" },
     { href: "/courseware.html", id: "courseware", label: "Courseware" },
     { href: "/simulator.html", id: "simulator", label: "Simulator" },
     { href: "/audio.html", id: "audio", label: "Audio" },
     { href: "/ask.html", id: "ask", label: "Ask" },
     { href: "/canon.html", id: "canon", label: "Canon" },
-    { href: "/widget.html", id: "widget", label: "Diagram Quiz" },
+    { href: "/widget.html", id: "widget", label: "Widget" },
     { href: "/comic.html", id: "comic", label: "Comic" },
     { href: "/narrator.html", id: "narrator", label: "Narrator" },
     { href: "/regulatory.html", id: "regulatory", label: "Regulatory" },
@@ -82,7 +82,67 @@ window.CS = (() => {
     const el = document.getElementById("source-chip");
     if (!el) return;
     const book = getActiveBook();
-    el.textContent = book ? `${book.id} [${book.fingerprint}] active` : "No file loaded: upload any source";
+    el.textContent = book ? `${book.id} [${book.fingerprint}] active` : "No file loaded";
+  }
+
+  function openModelModal() {
+    let modal = document.getElementById("cs-llm-modal");
+    if (!modal) {
+      modal = document.createElement("dialog");
+      modal.id = "cs-llm-modal";
+      modal.className = "box";
+      modal.style.maxWidth = "560px";
+      modal.style.width = "calc(100% - 2rem)";
+      modal.innerHTML = `
+        <div class="cw-creator__head">
+          <h2>Model settings</h2>
+          <button type="button" class="btn btn--small" id="cs-m-close">Close</button>
+        </div>
+        <p class="mono-small" style="margin-bottom:var(--space-sm)">Stored only in this browser. HTTPS allowlist enforced server-side (SSRF protected).</p>
+        <div class="cw-form">
+          <div><label class="field-label" for="cs-m-key">API key</label><input id="cs-m-key" class="input" style="width:100%" type="password" placeholder="sk-or-v1-..." autocomplete="off" /></div>
+          <div><label class="field-label" for="cs-m-model">Model</label><input id="cs-m-model" class="input" style="width:100%" type="text" value="openai/gpt-4o-mini" /></div>
+          <div><label class="field-label" for="cs-m-base">Base URL</label><input id="cs-m-base" class="input" style="width:100%" type="text" value="https://openrouter.ai/api/v1" /></div>
+          <div class="cw-options">
+            <button type="button" class="btn btn--primary btn--small" id="cs-m-save">Save key</button>
+            <button type="button" class="btn btn--small" id="cs-m-test">Test connection</button>
+            <span class="mono-small" id="cs-m-status" aria-live="polite"></span>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+      modal.querySelector("#cs-m-close").addEventListener("click", () => modal.close());
+      modal.querySelector("#cs-m-save").addEventListener("click", () => {
+        const cfg = {
+          api_key: modal.querySelector("#cs-m-key").value.trim(),
+          model: modal.querySelector("#cs-m-model").value.trim() || "openai/gpt-4o-mini",
+          base_url: modal.querySelector("#cs-m-base").value.trim() || "https://openrouter.ai/api/v1",
+        };
+        saveLlmConfig(cfg);
+        modal.querySelector("#cs-m-status").textContent = cfg.api_key ? `Saved for ${cfg.model}.` : "Key cleared.";
+      });
+      modal.querySelector("#cs-m-test").addEventListener("click", async () => {
+        const cfg = {
+          api_key: modal.querySelector("#cs-m-key").value.trim(),
+          model: modal.querySelector("#cs-m-model").value.trim() || "openai/gpt-4o-mini",
+          base_url: modal.querySelector("#cs-m-base").value.trim() || "https://openrouter.ai/api/v1",
+        };
+        saveLlmConfig(cfg);
+        modal.querySelector("#cs-m-status").textContent = "Testing…";
+        try {
+          const r = await api("/api/llm/test", { method: "POST", body: JSON.stringify({ llm_config: cfg }) });
+          modal.querySelector("#cs-m-status").textContent = `Connected: ${r.model}`;
+        } catch (err) {
+          modal.querySelector("#cs-m-status").textContent = err.message;
+        }
+      });
+    }
+    const saved = getLlmConfig();
+    modal.querySelector("#cs-m-key").value = saved.api_key || "";
+    modal.querySelector("#cs-m-model").value = saved.model || "openai/gpt-4o-mini";
+    modal.querySelector("#cs-m-base").value = saved.base_url || "https://openrouter.ai/api/v1";
+    modal.querySelector("#cs-m-status").textContent = saved.api_key ? `Ready (${saved.model || "openai/gpt-4o-mini"})` : "No key saved yet.";
+    modal.showModal();
   }
 
   function mountChrome(activeId) {
@@ -96,17 +156,21 @@ window.CS = (() => {
             <span class="brand__mark" aria-hidden="true">CS</span>
             <span class="brand__name">AI Content Studio</span>
           </a>
-          <div class="source-chip" id="source-chip"></div>
+          <div class="toolbar__actions">
+            <button type="button" class="source-chip" id="cs-btn-models" style="cursor:pointer">Model key</button>
+            <div class="source-chip" id="source-chip"></div>
+          </div>
         </div>
       </header>
       <nav class="enginenav" aria-label="Studio pages">
-        <div class="enginenav__inner">
-          ${PAGES.map((p) => `<a href="${p.href}" class="tab ${p.id === activeId ? "is-selected" : ""}" style="text-decoration:none;display:inline-flex;align-items:center">${esc(p.label)}</a>`).join("")}
+        <div class="enginenav__inner" style="flex-wrap:nowrap;overflow-x:auto">
+          ${PAGES.map((p) => `<a href="${p.href}" class="tab ${p.id === activeId ? "is-selected" : ""}" style="text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap;flex:0 0 auto">${esc(p.label)}</a>`).join("")}
         </div>
       </nav>
     `;
+    document.getElementById("cs-btn-models").addEventListener("click", openModelModal);
     updateSourceChip();
   }
 
-  return { esc, api, getLlmConfig, saveLlmConfig, getActiveBook, setActiveBook, readFileDataUrl, downloadBlob, mountChrome, FORMATS_ACCEPT };
+  return { esc, api, getLlmConfig, saveLlmConfig, getActiveBook, setActiveBook, readFileDataUrl, downloadBlob, mountChrome, openModelModal, FORMATS_ACCEPT };
 })();
