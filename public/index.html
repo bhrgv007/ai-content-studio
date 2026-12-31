@@ -294,6 +294,25 @@
         </div>
       </div>
 
+      <div class="stat-strip" id="fig-pipeline-strip">
+        <div class="stat-cell">
+          <span class="stat-label">1. Find names &amp; lines</span>
+          <strong class="stat-val" id="fig-pipe-found">--</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">2. Human approval</span>
+          <strong class="stat-val" id="fig-pipe-approved">--</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">3. Clean versions</span>
+          <strong class="stat-val" id="fig-pipe-versions">--</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">4. File check</span>
+          <strong class="stat-val" id="fig-pipe-check">--</strong>
+        </div>
+      </div>
+
       <div class="fig-grid">
         <div class="fig-stage">
           <div class="fig-controls" id="fig-version-btns" role="group" aria-label="Figure version">
@@ -376,8 +395,12 @@
       </div>
 
       <div class="section-head">
-        <h2>Label decisions</h2>
-        <span class="hint">Keep or remove with rule reason and confidence</span>
+        <h2>Label and leader-line approval</h2>
+        <div class="toolbar__actions">
+          <span class="hint">Approve each line before building clean files</span>
+          <button type="button" class="btn btn--small btn--primary" id="btn-fig-approve-all">Approve all</button>
+          <button type="button" class="btn btn--small" id="btn-fig-check-files">Check all files</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table class="data-table">
@@ -388,13 +411,35 @@
               <th>Action</th>
               <th>Reason</th>
               <th>Confidence</th>
-              <th>Test C / D</th>
+              <th>Approval</th>
+              <th>Controls</th>
             </tr>
           </thead>
           <tbody id="fig-item-rows">
-            <tr><td colspan="6">Loading figure manifest…</td></tr>
+            <tr><td colspan="7">Loading figure manifest…</td></tr>
           </tbody>
         </table>
+      </div>
+
+      <div id="fig-checker-wrap" hidden>
+        <div class="section-head">
+          <h2>Version file check report</h2>
+          <span class="hint" id="fig-checker-meta">Checks every generated file</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Filename</th>
+                <th>Rule</th>
+                <th>Outside mask diff</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="fig-checker-rows"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 

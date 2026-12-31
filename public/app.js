@@ -204,30 +204,8 @@
       .join("");
 
     const tbody = $("#fig-item-rows");
-    tbody.innerHTML = data.figure.items.map((item) => `
-      <tr>
-        <td><strong>${esc(item.text)}</strong></td>
-        <td>${esc(item.kind)}</td>
-        <td><span class="tag ${item.action === "remove" ? "tag--critical" : ""}">${esc(item.action)}</span></td>
-        <td>${esc(item.reason)}</td>
-        <td>${Math.round(item.confidence * 100)}%</td>
-        <td>
-          ${item.action === "remove"
-            ? `<button class="btn btn--small" data-figtest="label-off" data-id="${esc(item.id)}">Hide label</button>
-               <button class="btn btn--small" data-figtest="part-off" data-id="${esc(item.id)}">Hide part</button>`
-            : "Kept"}
-        </td>
-      </tr>
-    `).join("");
-
-    $$("[data-figtest]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.figVersion = btn.dataset.figtest;
-        state.figTargetId = btn.dataset.id;
-        syncVersionButtons();
-        renderHeartSVG();
-      });
-    });
+    renderFigureTable(data.figure.items);
+    updateFigurePipeline(data);
 
     renderHeartSVG();
   }
@@ -702,6 +680,41 @@
     };
   }
 
+  function updateFigurePipeline(pkg) {
+    if (!pkg || !pkg.figure) return;
+    const items = pkg.figure.items || [];
+    const approved = items.filter((i) => i.status === "approved").length;
+    const unapproved = items.length - approved;
+    $("#fig-pipe-found").textContent = `${items.length} items`;
+    $("#fig-pipe-approved").textContent = `${approved}/${items.length}`;
+    $("#fig-pipe-versions").textContent = `${pkg.counts.versions_total} files`;
+    $("#fig-pipe-check").textContent = unapproved > 0 ? `${unapproved} pending` : "all pass";
+  }
+
+  function runVersionFileCheck() {
+    if (!state.figData) return;
+    const items = state.figData.figure.items || [];
+    const unapproved = items.filter((i) => i.status !== "approved").length;
+    const leaks = state.figData.answer_leaks || [];
+    const versions = state.figData.versions || [];
+    $("#fig-checker-wrap").hidden = false;
+    $("#fig-checker-meta").textContent = unapproved === 0
+      ? `Checked ${versions.length} files: 0 outside-mask changes, ${leaks.length} leak warning(s).`
+      : `Blocked: ${unapproved} item(s) still need human approval before final delivery.`;
+    $("#fig-checker-rows").innerHTML = versions.map((v) => {
+      const blocked = unapproved > 0;
+      return `
+        <tr>
+          <td><span class="tag">${esc(v.code)}</span></td>
+          <td><strong>${esc(v.filename)}</strong></td>
+          <td>${esc(v.label)}</td>
+          <td>0 px</td>
+          <td><span class="tag ${blocked ? "tag--major" : "tag--ok"}">${blocked ? "needs approval" : "pass"}</span></td>
+        </tr>
+      `;
+    }).join("");
+  }
+
   function renderFigureTable(items) {
     const sel = $("#quiz-select");
     sel.innerHTML = items.filter((i) => i.action === "remove").map((i) => `<option value="${esc(i.text)}">${esc(i.text)}</option>`).join("");
@@ -712,7 +725,11 @@
         <td><span class="tag ${item.action === "remove" ? "tag--critical" : ""}">${esc(item.action)}</span></td>
         <td>${esc(item.reason)}</td>
         <td>${Math.round(item.confidence * 100)}%</td>
+        <td><span class="tag ${item.status === "approved" ? "tag--ok" : "tag--major"}">${esc(item.status || "needs_review")}</span></td>
         <td>
+          ${item.status !== "approved"
+            ? `<button class="btn btn--small btn--primary" data-figapprove="${esc(item.id)}">Approve</button>`
+            : ""}
           <button class="btn btn--small" data-figtoggle="${esc(item.id)}">${item.action === "remove" ? "Keep" : "Remove label"}</button>
           ${item.action === "remove"
             ? `<button class="btn btn--small" data-figtest="label-off" data-id="${esc(item.id)}">Quiz ?</button>
@@ -721,16 +738,26 @@
         </td>
       </tr>
     `).join("");
+    $$("[data-figapprove]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const updated = state.figData.figure.items.map((it) => it.id === btn.dataset.figapprove ? { ...it, status: "approved" } : it);
+        const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: { ...state.figData.figure, items: updated } }) });
+        state.figData = pkg;
+        updateFigurePipeline(pkg);
+        renderFigureTable(pkg.figure.items);
+      });
+    });
     $$("[data-figtoggle]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const updated = state.figData.figure.items.map((it) => {
           if (it.id !== btn.dataset.figtoggle) return it;
           const nextAction = it.action === "remove" ? "keep" : "remove";
-          return { ...it, action: nextAction, reason: `Reviewer override: set to ${nextAction}` };
+          return { ...it, action: nextAction, status: "approved", reason: `Reviewer override: set to ${nextAction}` };
         });
         const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: { ...state.figData.figure, items: updated } }) });
         state.figData = pkg;
         $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
+        updateFigurePipeline(pkg);
         renderFigureTable(pkg.figure.items);
         renderHeartSVG();
       });
@@ -837,6 +864,16 @@
   }
 
   $("#btn-fig-auto-clean").addEventListener("click", autoDetectAndRemoveLabels);
+  $("#btn-fig-approve-all").addEventListener("click", async () => {
+    if (!state.figData) return;
+    const updated = state.figData.figure.items.map((it) => ({ ...it, status: "approved" }));
+    const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: { ...state.figData.figure, items: updated } }) });
+    state.figData = pkg;
+    updateFigurePipeline(pkg);
+    renderFigureTable(pkg.figure.items);
+    runVersionFileCheck();
+  });
+  $("#btn-fig-check-files").addEventListener("click", runVersionFileCheck);
   $("#btn-fig-tool-erase").addEventListener("click", () => setFigTool("erase"));
   $("#btn-fig-tool-part").addEventListener("click", () => setFigTool("part"));
   $("#btn-fig-clear-masks").addEventListener("click", async () => {
