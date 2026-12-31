@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import base64
+import difflib
 import hashlib
 import html
 import io
+import math
 import re
 import time
 import uuid
 import zipfile
 import zlib
+from collections import Counter
 from typing import Any, Dict, List, Optional
 
 
@@ -18,6 +21,37 @@ def sha256_text(text: str) -> str:
     """Compute a short deterministic fingerprint for content."""
     normalized = " ".join((text or "").split())
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+
+
+def compute_word_diff(source_text: str, output_text: str, max_items: int = 12) -> Dict[str, Any]:
+    """Compute deterministic word-level diff and similarity ratio using SequenceMatcher."""
+    src_words = (source_text or "").split()
+    out_words = (output_text or "").split()
+    matcher = difflib.SequenceMatcher(None, src_words, out_words)
+    ratio = round(matcher.ratio() * 100.0, 1)
+    removed: List[str] = []
+    added: List[str] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag in ("replace", "delete"):
+            removed.append(" ".join(src_words[i1:i2]))
+        if tag in ("replace", "insert"):
+            added.append(" ".join(out_words[j1:j2]))
+    return {
+        "similarity_percent": ratio,
+        "removed_snippets": [r for r in removed if r][:max_items],
+        "added_snippets": [a for a in added if a][:max_items],
+    }
+
+
+def compute_idf_weights(blocks: List[Dict[str, Any]]) -> Dict[str, float]:
+    """Compute smoothed IDF weights across book blocks so rare domain terms outrank common words."""
+    n = max(1, len(blocks))
+    df: Counter[str] = Counter()
+    for b in blocks:
+        toks = set(re.findall(r"[a-z0-9]{3,}", (b.get("text") or "").lower()))
+        for t in toks:
+            df[t] += 1
+    return {t: math.log((n + 1) / (c + 1)) + 1.0 for t, c in df.items()}
 
 
 def now_iso() -> str:
@@ -227,9 +261,34 @@ def parse_text_to_book_model(
                     "text": ln,
                 }
             )
+        elif ln.startswith("|") and ln.endswith("|"):
+            # Parse simple Markdown pipe table rows into a structured table block
+            cells = [c.strip() for c in ln.strip("|").split("|")]
+            if all(re.match(r"^:?-{2,}:?$", c) for c in cells if c):
+                continue
+            flush_para()
+            if blocks and blocks[-1]["type"] == "table" and blocks[-1].get("_open_md_table"):
+                blocks[-1]["rows"].append(cells)
+                blocks[-1]["text"] += " | " + " ".join(cells)
+            else:
+                blocks.append({
+                    "id": f"tbl-{len(blocks) + 1}",
+                    "type": "table",
+                    "page": page,
+                    "keep_together": True,
+                    "caption": f"Table {len(blocks) + 1}",
+                    "headers": cells,
+                    "rows": [],
+                    "text": " ".join(cells),
+                    "_open_md_table": True,
+                })
         else:
+            if blocks and blocks[-1].get("_open_md_table"):
+                blocks[-1].pop("_open_md_table", None)
             para_buf.append(ln)
     flush_para()
+    for b in blocks:
+        b.pop("_open_md_table", None)
 
     if not blocks and text.strip():
         blocks.append({"id": "p-1", "type": "paragraph", "page": 1, "text": text.strip()})

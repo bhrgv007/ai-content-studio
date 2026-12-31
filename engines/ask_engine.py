@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List
 
-from .core import SAMPLE_BOOK, now_iso
+from .core import SAMPLE_BOOK, compute_idf_weights, now_iso
 from .llm_adapter import chat_json
 
 _STOP = {
@@ -82,21 +82,27 @@ def ask_book(question: str, language: str = "en", book: Dict[str, Any] | None = 
             "claim_check": "blocked_by_policy",
         }
 
-    q_toks = set(_tokens(q_clean))
+    q_toks = _tokens(q_clean)
+    q_set = set(q_toks)
+    idf = compute_idf_weights(active["blocks"])
     scored = []
     for b in active["blocks"]:
         if b["type"] == "heading":
             continue
-        b_toks = set(_tokens(b["text"]))
-        overlap = q_toks & b_toks
+        b_toks = _tokens(b["text"])
+        b_set = set(b_toks)
+        overlap = q_set & b_set
         if overlap:
-            score = len(overlap) / max(1, len(q_toks))
-            scored.append((score, len(overlap), b))
+            idf_score = sum(idf.get(t, 1.0) for t in overlap)
+            coverage = len(overlap) / max(1, len(q_set))
+            # Prefer dense, rare-term matches while honoring query coverage
+            score = (idf_score * (0.5 + 0.5 * coverage)) / max(1.0, len(q_set))
+            scored.append((coverage, score, len(overlap), b))
 
-    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    scored.sort(key=lambda x: (x[1], x[0], x[2]), reverse=True)
 
     # Require meaningful grounding (at least 1 strong match >= 0.34 or >= 2 overlapping tokens)
-    if not scored or (scored[0][0] < 0.34 and scored[0][1] < 2):
+    if not scored or (scored[0][0] < 0.34 and scored[0][2] < 2):
         entry = {
             "id": f"QL-{len(_QUESTION_LOG)+1:02d}",
             "question": q_clean,
@@ -116,7 +122,7 @@ def ask_book(question: str, language: str = "en", book: Dict[str, Any] | None = 
             "claim_check": "refused_ungrounded",
         }
 
-    top = [x[2] for x in scored[:2]]
+    top = [x[3] for x in scored[:2]]
     context_text = " ".join(b["text"] for b in top)
     answer_text = context_text
     claim_mode = "all_claims_grounded_in_source"

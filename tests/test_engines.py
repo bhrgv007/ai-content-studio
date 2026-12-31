@@ -30,7 +30,19 @@ def test_qa_selftest():
     assert res["detected"] == 20, f"Expected 20/20 detected, got {res['detected']}"
     assert res["false_alarms"] == 0, f"Expected 0 false alarms, got {res['false_alarms']}"
     assert res["health_score_on_clean"] == 100
-    print(f"QA self-test PASS: {res['detected']}/{res['planted_total']} caught, {res['false_alarms']} false alarms")
+
+    # Verify word-level diff evidence + defect grouping + markdown pipe table parser
+    from engines.core import compute_word_diff
+    wd = compute_word_diff("Left ventricle wall is 12 mm thick", "Left ventricle wall is 15 mm thick")
+    assert wd["removed_snippets"] == ["12"] and wd["added_snippets"] == ["15"]
+    md_book = parse_text_to_book_model(
+        text="# Tables\n\n| Chamber | mm |\n| --- | --- |\n| Left | 12 |\n| Right | 4 |",
+        title="MD Tables",
+        filename="t.md",
+    )
+    tbls = [b for b in md_book["blocks"] if b["type"] == "table"]
+    assert len(tbls) == 1 and len(tbls[0]["rows"]) == 2
+    print(f"QA self-test PASS: {res['detected']}/{res['planted_total']} caught, {res['false_alarms']} false alarms + word diff & MD table parser")
 
 
 def test_figure_engine():

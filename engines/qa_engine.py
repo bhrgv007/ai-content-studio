@@ -6,7 +6,7 @@ import copy
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from .core import SAMPLE_BOOK, compute_book_fingerprint, make_defect, sha256_text
+from .core import SAMPLE_BOOK, compute_book_fingerprint, compute_word_diff, make_defect, sha256_text
 
 _NUM_RE = re.compile(r"\b\d+(?:\.\d+)?\b")
 
@@ -105,7 +105,8 @@ def compare_books(
                 cleared += 1
             continue
 
-        # Block content differs: exact code checks
+        # Block content differs: exact code checks + word-level diff evidence
+        wdiff = compute_word_diff(sb["text"], ob["text"])
         src_nums = _NUM_RE.findall(sb["text"])
         out_nums = _NUM_RE.findall(ob["text"])
         if src_nums != out_nums:
@@ -121,8 +122,9 @@ def compare_books(
                         "source_page": sb["page"],
                         "source_numbers": src_nums,
                         "output_numbers": out_nums,
-                        "source_sample": sb["text"][:110],
-                        "output_sample": ob["text"][:110],
+                        "similarity_percent": wdiff["similarity_percent"],
+                        "removed_snippets": wdiff["removed_snippets"],
+                        "added_snippets": wdiff["added_snippets"],
                     },
                     send_to="conversion-engine",
                     proposed_fix="Restore exact numbers from locked source.",
@@ -148,12 +150,13 @@ def compare_books(
                     check="text-changed",
                     severity="major",
                     found_by="code",
-                    message=f"Text differs from locked source in block '{bid}'.",
+                    message=f"Text differs from locked source in block '{bid}' ({wdiff['similarity_percent']}% match).",
                     evidence={
                         "source_block": bid,
                         "source_page": sb["page"],
-                        "source_sample": sb["text"][:120],
-                        "output_sample": ob["text"][:120],
+                        "similarity_percent": wdiff["similarity_percent"],
+                        "removed_snippets": wdiff["removed_snippets"],
+                        "added_snippets": wdiff["added_snippets"],
                     },
                     send_to="conversion-engine",
                     proposed_fix="Review diff and accept or revert to source text.",
@@ -267,6 +270,13 @@ def compare_books(
     sev_rank = {"critical": 0, "major": 1, "minor": 2}
     defects.sort(key=lambda d: (1 if d["status"] == "resolved" else 0, sev_rank.get(d["severity"], 9)))
 
+    by_check: Dict[str, int] = {}
+    by_severity: Dict[str, int] = {"critical": 0, "major": 0, "minor": 0}
+    for d in defects:
+        if d["status"] != "resolved":
+            by_check[d["check"]] = by_check.get(d["check"], 0) + 1
+            by_severity[d["severity"]] = by_severity.get(d["severity"], 0) + 1
+
     return {
         "source_id": src["id"],
         "source_fingerprint": src["fingerprint"],
@@ -274,6 +284,7 @@ def compare_books(
         "total_source_blocks": len(src["blocks"]),
         "cleared_by_fingerprint": cleared,
         "defects": defects,
+        "groups": {"by_check": by_check, "by_severity": by_severity},
         "open_count": active_defects,
         "resolved_count": resolved_count,
         "health_score": health,
