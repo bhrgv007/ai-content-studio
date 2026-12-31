@@ -208,4 +208,31 @@ if __name__ == "__main__":
     test_courseware()
     test_audio()
     test_ask_the_book()
+
+    # Advanced core checks across all 6 engines
+    from engines.qa_engine import align_moved_blocks, suggest_standing_rules
+    assert len(suggest_standing_rules(["missing-alt-text"] * 3)) == 1
+    aligned = align_moved_blocks(
+        [{"id": "p-1", "text": "The left ventricle pumps blood into the aorta."}],
+        [{"id": "p-99", "text": "The left ventricle pumps blood into the aorta."}],
+    )
+    assert len(aligned) == 1 and aligned[0]["similarity_percent"] == 100.0
+
+    from engines.conversion_engine import compute_conversion_fidelity, table_block_to_csv
+    assert compute_conversion_fidelity(SAMPLE_BOOK, " ".join(b["text"] for b in SAMPLE_BOOK["blocks"]))["fidelity_percent"] == 100.0
+    csv_out = table_block_to_csv({"headers": ["A", "B"], "rows": [["1", "2"]]})
+    assert "A,B" in csv_out and "1,2" in csv_out
+
+    xapi_robot = run_courseware_robot("xAPI")
+    assert xapi_robot["paths_passed"] == 3 and "verb" in xapi_robot["results"][0]["lms_packet"]
+
+    from engines.audio_engine import generate_sentence_timings
+    timings = generate_sentence_timings("First sentence here. Second sentence follows.")
+    assert len(timings) == 2 and timings[1]["start"] >= timings[0]["end"]
+
+    from engines.ask_engine import generate_quiz_me
+    qm = generate_quiz_me(SAMPLE_BOOK, count=2)
+    assert len(qm) == 2 and "______" in qm[0]["prompt"]
+
+    print("ADVANCED CORE CHECKS PASSED (QA align/rules, Conversion fidelity/CSV, xAPI, Audio timings, Ask Quiz-Me)")
     print("ALL ENGINE TESTS PASSED")

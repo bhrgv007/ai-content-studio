@@ -175,6 +175,28 @@ def ask_book(question: str, language: str = "en", book: Dict[str, Any] | None = 
     }
 
 
+def generate_quiz_me(book: Dict[str, Any] | None = None, count: int = 3) -> List[Dict[str, Any]]:
+    """Quiz-Me mode: generate active-recall prompts grounded in the active book's highest-IDF terms."""
+    active = book or SAMPLE_BOOK
+    idf = compute_idf_weights(active["blocks"])
+    questions: List[Dict[str, Any]] = []
+    for b in active["blocks"]:
+        if b["type"] != "paragraph" or len(questions) >= count:
+            continue
+        toks = sorted(set(_tokens(b["text"])), key=lambda t: idf.get(t, 1.0), reverse=True)
+        if not toks:
+            continue
+        target = toks[0]
+        clue = re.sub(rf"\b{re.escape(target)}\b", "______", b["text"], count=1, flags=re.I)
+        questions.append({
+            "source_block": b["id"],
+            "page": b["page"],
+            "prompt": f"Fill in the key term from p.{b['page']}: {clue[:200]}",
+            "answer": target,
+        })
+    return questions
+
+
 def get_insights() -> Dict[str, Any]:
     total = len(_QUESTION_LOG)
     answered = sum(1 for q in _QUESTION_LOG if q["answered"])

@@ -11,6 +11,43 @@ from .core import SAMPLE_BOOK, compute_book_fingerprint, compute_word_diff, make
 _NUM_RE = re.compile(r"\b\d+(?:\.\d+)?\b")
 
 
+def suggest_standing_rules(resolved_checks: List[str], threshold: int = 3) -> List[Dict[str, Any]]:
+    """Learning from decisions: propose standing publisher rules when the same check is resolved repeatedly."""
+    counts: Dict[str, int] = {}
+    for chk in resolved_checks:
+        counts[chk] = counts.get(chk, 0) + 1
+    return [
+        {
+            "check": chk,
+            "resolved_count": cnt,
+            "proposal": f"Make '{chk}' a standing tolerance rule for this publisher? (human approval required)",
+            "scope": "publisher_proposed",
+        }
+        for chk, cnt in sorted(counts.items())
+        if cnt >= threshold
+    ]
+
+
+def align_moved_blocks(missing_blocks: List[Dict[str, Any]], extra_blocks: List[Dict[str, Any]], min_similarity: float = 75.0) -> List[Dict[str, Any]]:
+    """Fuzzy-match renamed/moved blocks so renumbered IDs do not create false missing+added alarms."""
+    matches: List[Dict[str, Any]] = []
+    used_extra = set()
+    for mb in missing_blocks:
+        best = None
+        best_sim = 0.0
+        for eb in extra_blocks:
+            if eb["id"] in used_extra:
+                continue
+            sim = compute_word_diff(mb.get("text", ""), eb.get("text", ""))["similarity_percent"]
+            if sim >= min_similarity and sim > best_sim:
+                best = eb
+                best_sim = sim
+        if best is not None:
+            used_extra.add(best["id"])
+            matches.append({"source_id": mb["id"], "output_id": best["id"], "similarity_percent": best_sim})
+    return matches
+
+
 def compare_books(
     source_book: Dict[str, Any],
     output_book: Dict[str, Any],

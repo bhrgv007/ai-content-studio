@@ -113,6 +113,20 @@ TRACKS: List[Dict[str, Any]] = [
 ]
 
 
+def generate_sentence_timings(script: str, wpm: int = 145) -> List[Dict[str, Any]]:
+    """Compute deterministic sentence-level highlight timestamps from reading speed (WPM)."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", script or "") if s.strip()]
+    wps = max(1.0, float(wpm) / 60.0)
+    t = 0.0
+    timings: List[Dict[str, Any]] = []
+    for s in sentences:
+        words = max(1, len(s.split()))
+        dur = round(words / wps, 1)
+        timings.append({"start": round(t, 1), "end": round(t + dur, 1), "text": s})
+        t += dur
+    return timings
+
+
 def check_claims_against_source(script: str, source_text: str) -> Dict[str, Any]:
     """Verify numeric facts and sentence-level grounding of any audio script against source text."""
     src_nums = set(_NUM_RE.findall(source_text or ""))

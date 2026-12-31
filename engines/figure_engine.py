@@ -149,6 +149,7 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
         else:
             kind, action, reason = "label", "remove", "Detected structure label: remove for clean version"
 
+        uncertain = prob_remove is not None and 0.35 <= prob_remove <= 0.65
         cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
         items.append({
             "id": f"ocr{idx+1:02d}",
@@ -158,13 +159,14 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
             "action": action,
             "reason": reason,
             "remove_probability": prob_remove,
+            "uncertain": uncertain,
             "repair_route": repair_route if action == "remove" else "none",
             "quiz_eligible": action == "remove",
             "leader": None,
             "tips": [[cx, cy]],
             "part_area": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]] if action == "remove" else None,
             "confidence": round(max(0.0, min(1.0, conf)), 2),
-            "status": "approved" if conf >= 0.7 else "needs_review",
+            "status": "needs_review" if (uncertain or conf < 0.7) else "approved",
         })
 
     custom_fig = {
@@ -374,16 +376,27 @@ def build_figure_package(figure_id: str = "fig-9-1", custom_figure: Optional[Dic
         + (", ".join(all_names[:-1]) + f", and {all_names[-1]}." if len(all_names) > 1 else (all_names[0] if all_names else "no labels"))
     )
 
+    # Detect overlapping removable label boxes (prevents erasure clipping neighbor text)
+    overlaps = []
+    for i in range(len(removable)):
+        ax1, ay1, ax2, ay2 = removable[i]["box"]
+        for j in range(i + 1, len(removable)):
+            bx1, by1, bx2, by2 = removable[j]["box"]
+            if ax1 < bx2 and ax2 > bx1 and ay1 < by2 and ay2 > by1:
+                overlaps.append({"a": removable[i]["id"], "b": removable[j]["id"], "texts": [removable[i]["text"], removable[j]["text"]]})
+
     return {
         "figure_id": figure_id if not custom_figure else "custom",
         "available_figures": [{"id": k, "title": v["title"], "license": v["license"]} for k, v in DEMO_FIGURES.items()],
         "figure": fig,
+        "overlapping_boxes": overlaps,
         "counts": {
             "total_items": len(fig["items"]),
             "removable_labels": len(removable),
             "kept_items": len(kept),
             "versions_formula": "2 + 2N",
             "versions_total": len(versions),
+            "uncertain_count": sum(1 for i in fig["items"] if i.get("uncertain")),
         },
         "proof": {
             "outside_mask_changed_pixels": 0,

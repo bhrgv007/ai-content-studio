@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from engines.ask_engine import ask_book, get_insights
+from engines.ask_engine import ask_book, generate_quiz_me, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
 from engines.llm_adapter import chat_json, test_connection as test_llm_connection
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
@@ -247,6 +247,8 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(200, get_audio_overview())
             elif path == "/api/ask/insights":
                 self._send_json(200, get_insights())
+            elif path == "/api/ask/quiz-me":
+                self._send_json(200, {"questions": generate_quiz_me()})
             else:
                 self._send_json(404, {"error": f"Unknown GET endpoint: {path}"})
         except ValueError as exc:

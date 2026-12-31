@@ -9,6 +9,30 @@ from typing import Any, Dict, List
 from .core import SAMPLE_BOOK, compute_book_fingerprint, make_defect, sha256_text
 
 
+def compute_conversion_fidelity(source_book: Dict[str, Any], converted_text: str) -> Dict[str, Any]:
+    """Measure exact token preservation from locked source blocks into converted output."""
+    src_tokens = re.findall(r"[a-z0-9]+", " ".join(b["text"] for b in source_book.get("blocks", [])).lower())
+    out_set = set(re.findall(r"[a-z0-9]+", _strip_tags(converted_text or "").lower()))
+    if not src_tokens:
+        return {"fidelity_percent": 100.0, "missing_tokens": []}
+    unique_src = list(dict.fromkeys(src_tokens))
+    missing = [t for t in unique_src if t not in out_set]
+    kept = len(unique_src) - len(missing)
+    return {"fidelity_percent": round((kept / len(unique_src)) * 100.0, 2), "missing_tokens": missing[:20]}
+
+
+def table_block_to_csv(block: Dict[str, Any]) -> str:
+    """Export any structured table block to RFC-4180 CSV."""
+    import csv, io
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    if block.get("headers"):
+        writer.writerow(block["headers"])
+    for row in block.get("rows") or []:
+        writer.writerow(row)
+    return buf.getvalue().strip()
+
+
 def preflight(source_book: Dict[str, Any], target_format: str) -> Dict[str, Any]:
     """Inspect source before effort and surface risks, options, and forecast fidelity."""
     findings = []

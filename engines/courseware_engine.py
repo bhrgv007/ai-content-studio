@@ -614,6 +614,24 @@ def build_scorm_zip_bytes(course: Dict[str, Any], standard: Optional[str] = None
     return buf.getvalue()
 
 
+def build_xapi_statement(course_id: str, score: int, status: str, actor_name: str = "Learner") -> Dict[str, Any]:
+    """Generate a valid xAPI 1.0.3 completion/score statement for modern LRS integration."""
+    return {
+        "actor": {"name": actor_name, "objectType": "Agent"},
+        "verb": {
+            "id": "http://adlnet.gov/expapi/verbs/passed" if status == "passed" else "http://adlnet.gov/expapi/verbs/failed",
+            "display": {"en-US": status},
+        },
+        "object": {"id": f"https://ai-content-studio.local/courses/{course_id}", "objectType": "Activity"},
+        "result": {
+            "completion": True,
+            "success": status == "passed",
+            "score": {"scaled": round(score / 100.0, 2), "raw": score, "min": 0, "max": 100},
+        },
+        "timestamp": now_iso(),
+    }
+
+
 def run_courseware_robot(
     standard: str = "SCORM 1.2",
     quiz: Optional[List[Dict[str, Any]]] = None,
@@ -665,18 +683,22 @@ def run_courseware_robot(
         score = round((correct / total) * 100)
         lms_status = "passed" if score >= 60 else "failed"
         lms_packet = (
-            {
-                "cmi.core.lesson_status": lms_status,
-                "cmi.core.score.raw": str(score),
-                "cmi.core.score.min": "0",
-                "cmi.core.score.max": "100",
-            }
-            if standard == "SCORM 1.2"
-            else {
-                "cmi.completion_status": "completed",
-                "cmi.success_status": lms_status,
-                "cmi.score.scaled": round(score / 100, 2),
-            }
+            build_xapi_statement(course_id, score, lms_status)
+            if standard.lower() == "xapi"
+            else (
+                {
+                    "cmi.core.lesson_status": lms_status,
+                    "cmi.core.score.raw": str(score),
+                    "cmi.core.score.min": "0",
+                    "cmi.core.score.max": "100",
+                }
+                if standard == "SCORM 1.2"
+                else {
+                    "cmi.completion_status": "completed",
+                    "cmi.success_status": lms_status,
+                    "cmi.score.scaled": round(score / 100, 2),
+                }
+            )
         )
         ok = score == p["expected_score"] and lms_status == p["expected_status"]
         results.append(
