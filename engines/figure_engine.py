@@ -25,24 +25,50 @@ _ANAT_SUFFIX = (
     "artery", "vein", "valve", "node", "nerve", "gland", "duct", "sulcus", "cortex",
     "atrium", "ventricle", "lung", "bone", "muscle", "membrane", "fibers", "wall",
     "follicle", "sac", "arch", "trunk", "bar", "cloud", "cell", "bronchus", "bronchiole",
+    "proton", "neutron", "vacuole", "chloroplast", "dermis", "epidermis", "cornea", "retina",
+    "femur", "tibia", "patella", "ureter", "trachea", "diaphragm", "cerebellum", "brainstem",
+    "nucleus", "ribosome", "mitochondria", "aorta", "pericardium", "myocardium", "endocardium",
 )
-_CREDIT_WORDS = ("copyright", "cc", "openstax", "wikimedia", "source", "adapted", "modified", "credit", "rights", "reserved", "press", "who")
+_CREDIT_WORDS = ("copyright", "cc", "openstax", "wikimedia", "source", "adapted", "modified", "credit", "rights", "reserved", "press", "who", "licensed")
 _KEY_WORDS = ("key", "legend", "scale", "dashed", "solid")
 _EXPLAIN_WORDS = ("step", "note", "drives", "enters", "diffuses", "varies", "occurs", "not drawn")
 
 
-def _extract_slm_features(text: str, box: List[int], size: List[int]) -> Dict[str, float]:
+def _extract_slm_features(text: str, box: List[int], size: List[int], has_leader: int = -1) -> Dict[str, float]:
+    """Exact mirror of ml/train_label_classifier.py v3 features (zero train/serve skew)."""
     raw = " ".join((text or "").split()).strip()
     low = raw.lower()
     words = re.findall(r"[a-z]+", low)
+    alpha_tokens = [t for t in raw.split() if any(c.isalpha() for c in t)]
     w, h = max(1.0, float(size[0])), max(1.0, float(size[1]))
     x1, y1, x2, y2 = [float(v) for v in (box or [0, 0, 40, 20])]
-    cy = ((y1 + y2) / 2.0) / h
-    bw = (x2 - x1) / w
+    cx, cy = ((x1 + x2) / 2.0) / w, ((y1 + y2) / 2.0) / h
+    bw, bh = max(0.0, (x2 - x1) / w), max(0.0, (y2 - y1) / h)
+    area = bw * bh
+    aspect = min(1.0, (bw / max(1e-4, bh)) / 10.0)
+    title_ratio = sum(1 for t in alpha_tokens if t[0].isupper()) / max(1, len(alpha_tokens))
+    in_side_margin = 1.0 if (cx < 0.28 or cx > 0.72) and (0.12 <= cy <= 0.85) else 0.0
+    leader_flag = float(has_leader) if has_leader in (0, 1) else in_side_margin
+
     return {
+        "cx_norm": round(cx, 4),
+        "cy_norm": round(cy, 4),
+        "bw_norm": round(bw, 4),
+        "bh_norm": round(bh, 4),
+        "area_norm": round(min(1.0, area * 12.0), 4),
+        "aspect_norm": round(aspect, 4),
+        "near_top_edge": 1.0 if cy < 0.11 else 0.0,
+        "near_bottom_edge": 1.0 if cy > 0.88 else 0.0,
+        "is_corner_badge": 1.0 if (cx < 0.16 and cy < 0.18 and len(raw) <= 10) else 0.0,
+        "is_wide_box": 1.0 if bw > 0.36 else 0.0,
+        "in_diagram_band": 1.0 if (0.12 <= cy <= 0.84) else 0.0,
+        "in_side_margin": in_side_margin,
+        "leader_flag": leader_flag,
         "has_copyright": 1.0 if ("©" in raw or any(t in words for t in _CREDIT_WORDS)) else 0.0,
         "has_equals": 1.0 if "=" in raw else 0.0,
         "has_colon": 1.0 if ":" in raw else 0.0,
+        "has_digits": 1.0 if any(ch.isdigit() for ch in raw) else 0.0,
+        "has_parens": 1.0 if ("(" in raw or ")" in raw) else 0.0,
         "has_key_word": 1.0 if any(t in words for t in _KEY_WORDS) else 0.0,
         "has_explain_word": 1.0 if any(t in low for t in _EXPLAIN_WORDS) else 0.0,
         "has_anat_word": 1.0 if any(t in _ANAT_SUFFIX for t in words) else 0.0,
@@ -54,21 +80,19 @@ def _extract_slm_features(text: str, box: List[int], size: List[int]) -> Dict[st
         "has_view_word": 1.0 if any(vw in words for vw in _VIEW_WORDS) else 0.0,
         "is_short_token": 1.0 if len(raw) <= 3 else 0.0,
         "is_long_sentence": 1.0 if len(words) >= 5 else 0.0,
-        "near_top_or_bottom_edge": 1.0 if (cy < 0.11 or cy > 0.88) else 0.0,
-        "is_wide_box": 1.0 if bw > 0.36 else 0.0,
         "word_count_norm": min(1.0, len(words) / 6.0),
+        "title_case_ratio": round(title_ratio, 4),
     }
 
 
-def _score_slm_v2(text: str, box: List[int], size: List[int]) -> tuple[Optional[float], Optional[str]]:
-    """Run inference using trained binary + 7-class kind weights in engines/label_model.json."""
+def _score_slm_v2(text: str, box: List[int], size: List[int]) -> tuple[Optional[float], Optional[str], str]:
+    """Run multi-task inference: (p_remove, kind, repair_route)."""
     if not _LABEL_MODEL:
-        return None, None
+        return None, None, "fast_bg_fill"
     feats = _extract_slm_features(text, box, size)
     weights = _LABEL_MODEL.get("weights") or {}
     z = float(_LABEL_MODEL.get("bias", 0.0)) + sum(float(weights.get(k, 0.0)) * feats.get(k, 0.0) for k in weights)
-    z = max(-20.0, min(20.0, z))
-    prob_remove = round(1.0 / (1.0 + math.exp(-z)), 3)
+    prob_remove = round(1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, z)))), 3)
 
     pred_kind = None
     kinds = _LABEL_MODEL.get("kinds") or []
@@ -80,7 +104,14 @@ def _score_slm_v2(text: str, box: List[int], size: List[int]) -> tuple[Optional[
             for c in kinds
         ]
         pred_kind = kinds[scores.index(max(scores))]
-    return prob_remove, pred_kind
+
+    rep_w = _LABEL_MODEL.get("repair_weights") or {}
+    repair_route = "fast_bg_fill"
+    if rep_w:
+        rz = float(_LABEL_MODEL.get("repair_bias", 0.0)) + sum(float(rep_w.get(k, 0.0)) * feats.get(k, 0.0) for k in rep_w)
+        if 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, rz)))) >= 0.5:
+            repair_route = "lama_inpaint_review"
+    return prob_remove, pred_kind, repair_route
 
 
 def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploaded.png", size: Optional[List[int]] = None) -> Dict[str, Any]:
@@ -97,7 +128,7 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
             continue
 
         x1, y1, x2, y2 = [int(round(v)) for v in box]
-        prob_remove, pred_kind = _score_slm_v2(raw_text, [x1, y1, x2, y2], img_size)
+        prob_remove, pred_kind, repair_route = _score_slm_v2(raw_text, [x1, y1, x2, y2], img_size)
         low = raw_text.lower()
         up = raw_text.upper().strip(" .:,;")
 
@@ -114,7 +145,7 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
         elif prob_remove is not None:
             action = "remove" if prob_remove >= 0.5 else "keep"
             kind = pred_kind or ("label" if action == "remove" else "caption")
-            reason = f"Trained SLM ({_LABEL_MODEL['name']}) p(remove)={prob_remove}, kind={kind}"
+            reason = f"Trained SLM ({_LABEL_MODEL['name']}) p(remove)={prob_remove}, kind={kind}, route={repair_route}"
         else:
             kind, action, reason = "label", "remove", "Detected structure label: remove for clean version"
 
@@ -127,6 +158,8 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
             "action": action,
             "reason": reason,
             "remove_probability": prob_remove,
+            "repair_route": repair_route if action == "remove" else "none",
+            "quiz_eligible": action == "remove",
             "leader": None,
             "tips": [[cx, cy]],
             "part_area": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]] if action == "remove" else None,
