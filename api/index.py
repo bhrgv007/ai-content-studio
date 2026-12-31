@@ -5,6 +5,7 @@ Routes:
   GET  /api/overview
   GET  /api/mcp/tools
   GET  /api/delivery/package
+  POST /api/llm/test
   POST /api/book/load
   GET  /api/qa/selftest
   POST /api/qa/compare
@@ -52,6 +53,7 @@ from engines.core import (
     parse_text_to_book_model,
 )
 from engines.courseware_engine import build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
+from engines.llm_adapter import test_connection as test_llm_connection
 from engines.figure_engine import build_figure_package, classify_ocr_items
 from engines.qa_engine import compare_books, run_planted_error_self_test
 
@@ -247,6 +249,8 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(200, get_insights())
             else:
                 self._send_json(404, {"error": f"Unknown GET endpoint: {path}"})
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
         except Exception as exc:
             self._send_json(500, {"error": str(exc)})
 
@@ -343,6 +347,10 @@ class handler(BaseHTTPRequestHandler):
                 _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "epub_fix", f"Repaired {res['errors_before']} defects. Prose SHA-256 unchanged: {res['text_unchanged_proof']['identical']}."))
                 self._send_json(200, res)
 
+            elif path == "/api/llm/test":
+                res = test_llm_connection(body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None)
+                self._send_json(200, res)
+
             elif path == "/api/courseware/create":
                 course = create_course(
                     mode=str(body.get("mode", "prompt")),
@@ -353,6 +361,7 @@ class handler(BaseHTTPRequestHandler):
                     standard=str(body.get("standard", "SCORM 1.2")),
                     level=str(body.get("level", "intermediate")),
                     modules_count=int(body.get("modules_count", 3)),
+                    llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
                 _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "create_course", f"Created LMS-ready course '{course['title']}' ({course['standard']}, {len(course['modules'])} modules)."))
                 self._send_json(200, course)
@@ -402,5 +411,7 @@ class handler(BaseHTTPRequestHandler):
 
             else:
                 self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
         except Exception as exc:
             self._send_json(500, {"error": str(exc)})

@@ -12,6 +12,7 @@ import zlib
 from typing import Any, Dict, List, Optional
 
 from .core import now_iso, sha256_text
+from .llm_adapter import chat_json
 
 DEMO_COURSES: List[Dict[str, Any]] = [
     {
@@ -69,174 +70,6 @@ DEMO_QUIZ_ITEMS = [
         "answer": "Superior vena cava",
     },
 ]
-
-
-_DOMAIN_CURRICULA: Dict[str, Dict[str, Any]] = {
-    "computer_basics": {
-        "keywords": ("computer", "pc", "laptop", "desktop", "keyboard", "mouse", "windows", "internet", "email", "digital literacy"),
-        "title_default": "Computer Basics for Beginners",
-        "objectives": [
-            "Identify core computer hardware (CPU, RAM, storage, monitor, keyboard, mouse) and operating system software.",
-            "Navigate the desktop, create and organize folders, copy/move files, and use essential keyboard shortcuts.",
-            "Browse the web safely, recognize phishing links, manage strong passwords, and send professional emails.",
-        ],
-        "modules": [
-            {
-                "title": "Hardware vs Software Essentials",
-                "duration_min": 10,
-                "summary": "A computer combines physical hardware parts you can touch with software programs that tell the hardware what to do. The CPU acts as the brain processing instructions, RAM holds data you are actively using right now (cleared on power off), and storage (SSD or HDD) saves your files permanently.",
-                "key_points": [
-                    "Input devices (keyboard, mouse, microphone) send instructions into the computer; output devices (monitor, speakers, printer) show results.",
-                    "RAM is fast, temporary working memory; SSD/HDD storage keeps documents and photos saved after shutting down.",
-                    "The Operating System (Windows, macOS, Linux) manages hardware, files, and apps so you can use them easily.",
-                    "Hands-on check: Open your system settings or Task Manager to see how much RAM and storage your device has.",
-                ],
-            },
-            {
-                "title": "Navigating the Desktop, Files, and Folders",
-                "duration_min": 12,
-                "summary": "Keeping files organized saves hours of searching. Files live inside folders (directories) arranged in a hierarchy starting from locations like Documents, Downloads, and Pictures. File extensions (such as .pdf, .docx, .jpg, .xlsx) tell the computer which app opens the file.",
-                "key_points": [
-                    "Right-click (or two-finger tap on a trackpad) opens a context menu to create a new folder, rename, copy, or delete items.",
-                    "Use clear names like '2026-Budget-Report.xlsx' instead of 'final2.xlsx' so files are searchable.",
-                    "Deleting moves a file to the Recycle Bin / Trash first; empty it only when you are sure you no longer need the file.",
-                    "Hands-on check: Create a folder called 'Practice' inside Documents and save a text note inside it.",
-                ],
-            },
-            {
-                "title": "Keyboard Shortcuts and Everyday Typing",
-                "duration_min": 8,
-                "summary": "Keyboard shortcuts let you perform common actions instantly without hunting through menus. On Windows/Linux use Ctrl; on Mac use Command (Cmd).",
-                "key_points": [
-                    "Ctrl+C copies the selected item, Ctrl+X cuts it, and Ctrl+V pastes it.",
-                    "Ctrl+Z undoes your last mistake immediately; Ctrl+S saves your current document.",
-                    "Alt+Tab (Cmd+Tab on Mac) switches quickly between open applications.",
-                    "Hands-on check: Type a sentence in a note app, copy it with Ctrl+C, paste it below with Ctrl+V, then undo with Ctrl+Z.",
-                ],
-            },
-            {
-                "title": "Using the Internet and Web Browsers",
-                "duration_min": 10,
-                "summary": "A web browser (Chrome, Firefox, Edge, Safari) opens websites using addresses called URLs. Tabs let you keep multiple pages open in one window, and bookmarks save trusted sites so you can return quickly.",
-                "key_points": [
-                    "Use the address bar for exact URLs (like https://example.org) and search terms for finding information.",
-                    "Check the padlock icon and full domain name carefully: look out for misspelled look-alike domains.",
-                    "Use Ctrl+T to open a new tab, Ctrl+W to close a tab, and Ctrl+D to bookmark a trusted page.",
-                    "Hands-on check: Open two tabs, bookmark a useful educational site, and close one tab using the shortcut.",
-                ],
-            },
-            {
-                "title": "Email Etiquette and Basic Productivity",
-                "duration_min": 10,
-                "summary": "Email lets you send messages and attach files reliably. A clear subject line, polite greeting, concise body, and proper sign-off make messages easy to read and answer.",
-                "key_points": [
-                    "Use 'To' for primary recipients, 'CC' to keep others informed, and 'BCC' when sending to many people who should not see each other's addresses.",
-                    "Verify attachments are the right file before clicking Send, and mention the attachment in the message text.",
-                    "Never download unexpected executable files (.exe, .zip) from unknown senders.",
-                    "Hands-on check: Draft a sample email with a clear subject line and attach your Practice note.",
-                ],
-            },
-            {
-                "title": "Online Safety, Passwords, and Backups",
-                "duration_min": 10,
-                "summary": "Simple security habits protect your device and personal data. Strong unique passwords, two-factor authentication (2FA), software updates, and regular backups stop most everyday threats.",
-                "key_points": [
-                    "Use a long passphrase (12+ characters) and turn on 2FA for email and banking accounts.",
-                    "Phishing messages create fake urgency ('Act now or account suspended') to steal passwords; verify via the official website directly.",
-                    "Keep your operating system and browser updated so known security holes stay patched.",
-                    "Follow the backup habit: keep an extra copy of critical files on cloud storage or an external drive.",
-                ],
-            },
-        ],
-        "quiz": [
-            {
-                "id": "q1",
-                "question": "Which component holds your currently open apps and data temporarily until the computer turns off?",
-                "options": ["RAM (working memory)", "SSD / Hard drive storage", "Monitor"],
-                "answer": "RAM (working memory)",
-                "rationale": "RAM is fast, temporary memory used for active tasks. SSD/HDD storage keeps files saved permanently.",
-            },
-            {
-                "id": "q2",
-                "question": "Which keyboard shortcut saves your current document quickly on Windows and Linux?",
-                "options": ["Ctrl+S", "Ctrl+X", "Ctrl+W"],
-                "answer": "Ctrl+S",
-                "rationale": "Ctrl+S saves your work. Ctrl+X cuts selected content and Ctrl+W closes the active tab.",
-            },
-            {
-                "id": "q3",
-                "question": "What does the file extension .pdf usually indicate?",
-                "options": ["A fixed-layout document meant to look the same everywhere", "An audio recording", "A system virus"],
-                "answer": "A fixed-layout document meant to look the same everywhere",
-                "rationale": "PDF stands for Portable Document Format and preserves page layout across devices.",
-            },
-            {
-                "id": "q4",
-                "question": "When emailing a large group of people who should not see each other's email addresses, which field should you use?",
-                "options": ["BCC", "CC", "Subject"],
-                "answer": "BCC",
-                "rationale": "BCC (Blind Carbon Copy) hides recipients' addresses from one another.",
-            },
-            {
-                "id": "q5",
-                "question": "An urgent email from an unknown sender says your account will close in 1 hour unless you click a link. What is the safest action?",
-                "options": ["Ignore the link and check the official site directly", "Reply with your password", "Click the link quickly to check"],
-                "answer": "Ignore the link and check the official site directly",
-                "rationale": "Urgent threats asking you to click a link are classic phishing. Always navigate directly to the official site.",
-            },
-        ],
-    },
-    "programming": {
-        "keywords": ("python", "programming", "coding", "javascript", "developer", "software"),
-        "title_default": "Programming Fundamentals",
-        "objectives": [
-            "Store and manipulate values using variables and core data types.",
-            "Control program flow with conditionals and loops.",
-            "Write reusable functions and debug common errors cleanly.",
-        ],
-        "modules": [
-            {"title": "Variables and Data Types", "duration_min": 10, "summary": "Variables name values in memory so programs can reuse and update them. Core types include strings (text), integers/floats (numbers), booleans (True/False), and lists.", "key_points": ["Use clear snake_case names like user_score.", "Check types carefully when mixing text and numbers.", "Hands-on: store a name and age, then print a greeting."]},
-            {"title": "Conditionals and Loops", "duration_min": 12, "summary": "Conditionals (if/elif/else) choose which code runs based on a test. Loops (for, while) repeat work over collections or until a condition changes.", "key_points": ["Always avoid infinite loops by updating loop state.", "Use for-loops to iterate over lists cleanly.", "Hands-on: classify a list of scores as pass (>=60) or review."]},
-            {"title": "Functions and Debugging", "duration_min": 12, "summary": "Functions package logic into named, reusable blocks with inputs (parameters) and outputs (return values). Systematic debugging reads error messages from the bottom up.", "key_points": ["Keep each function focused on one clear job.", "Test edge cases such as empty lists or zero values.", "Hands-on: write a function calculating average score."]},
-        ],
-        "quiz": [
-            {"id": "q1", "question": "Which data type represents True or False?", "options": ["Boolean", "String", "Float"], "answer": "Boolean", "rationale": "Booleans store logical truth values used in conditionals."},
-            {"id": "q2", "question": "Which keyword sends a computed value back from a function?", "options": ["return", "break", "import"], "answer": "return", "rationale": "return exits the function and passes its result to the caller."},
-            {"id": "q3", "question": "What prevents an infinite while loop?", "options": ["Updating the condition inside the loop", "Adding more comments", "Renaming the file"], "answer": "Updating the condition inside the loop", "rationale": "The loop condition must eventually become False to stop."},
-        ],
-    },
-    "cardiac_anatomy": {
-        "keywords": ("heart", "cardiac", "anatomy", "valve", "ventricle", "atrium", "nursing", "aorta"),
-        "title_default": "Cardiac Anatomy and One-Way Blood Flow",
-        "objectives": [
-            "Trace deoxygenated and oxygenated blood through all four heart chambers and great vessels.",
-            "Explain how heart valves maintain one-way flow and prevent backflow.",
-            "Relate left ventricular wall thickness (12 mm vs 4 mm) to systemic pressure.",
-        ],
-        "modules": [
-            {"title": "Chambers and Great Vessels", "duration_min": 10, "summary": "The heart has four chambers driving two circuits: right side pumps deoxygenated blood to the lungs via the pulmonary trunk; left side pumps oxygen-rich blood through the aorta to the body.", "key_points": ["Superior vena cava returns deoxygenated blood to the right atrium.", "Left atrium receives oxygen-rich blood from pulmonary veins.", "Left ventricle ejects blood into the aorta."]},
-            {"title": "Valves and One-Way Flow", "duration_min": 10, "summary": "Four valves ensure blood moves forward only. The mitral (bicuspid) valve sits between the left atrium and left ventricle and snaps shut during ventricular contraction to prevent backflow.", "key_points": ["Valves open when upstream pressure exceeds downstream pressure.", "Mitral valve prevents backflow into the left atrium.", "Dysfunctional valves reduce pumping efficiency."]},
-            {"title": "Wall Thickness and Pressure", "duration_min": 8, "summary": "The left ventricle wall averages ~12 mm thick — roughly three times thicker than the right ventricle (~4 mm) — because systemic circulation requires far higher pressure than pulmonary circulation.", "key_points": ["Right atrium ~2 mm, right ventricle ~4 mm, left atrium ~2 mm, left ventricle ~12 mm.", "Resting adult heart rate ranges from 60 to 100 beats per minute."]},
-        ],
-        "quiz": [
-            {"id": "q1", "question": "Which valve sits between the left atrium and left ventricle?", "options": ["Mitral valve", "Pulmonary valve", "Tricuspid valve"], "answer": "Mitral valve", "rationale": "The mitral (bicuspid) valve prevents backflow into the left atrium."},
-            {"id": "q2", "question": "Why is the left ventricle wall (~12 mm) thicker than the right ventricle wall (~4 mm)?", "options": ["It pumps blood through the entire systemic circulation", "It stores extra oxygen", "It receives blood from the vena cava"], "answer": "It pumps blood through the entire systemic circulation", "rationale": "Systemic circulation requires higher pressure than pulmonary circulation."},
-            {"id": "q3", "question": "Which vessel carries deoxygenated blood from the upper body to the right atrium?", "options": ["Superior vena cava", "Aorta", "Pulmonary vein"], "answer": "Superior vena cava", "rationale": "The superior vena cava returns venous blood from the upper body."},
-        ],
-    },
-}
-
-
-def _match_domain_curriculum(prompt: str) -> Optional[Dict[str, Any]]:
-    low = (prompt or "").lower()
-    best_key = None
-    best_hits = 0
-    for key, data in _DOMAIN_CURRICULA.items():
-        hits = sum(1 for kw in data["keywords"] if kw in low)
-        if hits > best_hits:
-            best_hits = hits
-            best_key = key
-    return _DOMAIN_CURRICULA[best_key] if best_key and best_hits >= 1 else None
 
 
 def _slug(text: str) -> str:
@@ -467,8 +300,9 @@ def create_course(
     standard: str = "SCORM 1.2",
     level: str = "intermediate",
     modules_count: int = 3,
+    llm_config: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Create a complete LMS-ready course from a prompt OR from PDF/EPUB/HTML/XML/MD/TXT."""
+    """Create a complete LMS-ready course dynamically via LLM (for prompts) or real extracted document text."""
     modules_count = max(2, min(6, int(modules_count or 3)))
     extraction_meta: Optional[Dict[str, Any]] = None
 
@@ -486,52 +320,24 @@ def create_course(
         base_title = filename.rsplit(".", 1)[0].replace("-", " ").replace("_", " ").strip().title()
         topic = base_title or "Uploaded Document Course"
         source_label = f"{extraction_meta['format']} ({extraction_meta['extraction_method']})"
-    else:
-        source_text = (prompt or "").strip()
-        if not source_text:
-            raise ValueError("Provide a course prompt or upload a document.")
-        topic = source_text.split(".")[0].strip()
-        if len(topic) > 72:
-            topic = topic[:72].rsplit(" ", 1)[0]
-        source_label = f"Prompt ({level})"
 
-    # Split text into sentences / chunks for structured modules
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", source_text) if len(s.strip()) >= 12]
-    if not sentences:
-        sentences = [source_text]
-
-    modules: List[Dict[str, Any]] = []
-    domain = _match_domain_curriculum(source_text) if mode == "prompt" else None
-    if domain:
-        topic = domain["title_default"] if len(topic) < 12 or topic.lower().startswith("create ") else topic
-        chosen = domain["modules"][:modules_count]
-        for i, dm in enumerate(chosen):
-            modules.append({
-                "id": f"m{i + 1}",
-                "title": f"Module {i + 1}: {dm['title']}",
-                "duration_min": dm["duration_min"],
-                "summary": dm["summary"],
-                "key_points": dm["key_points"],
-            })
-        quiz = domain["quiz"]
-        objectives = domain["objectives"]
-        source_label = f"Prompt ({level}, real curriculum)"
-    elif mode == "file" and len(sentences) >= modules_count:
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", source_text) if len(s.strip()) >= 12]
+        if not sentences:
+            sentences = [source_text]
+        modules: List[Dict[str, Any]] = []
         chunk_size = max(1, (len(sentences) + modules_count - 1) // modules_count)
         for i in range(modules_count):
             chunk = sentences[i * chunk_size : (i + 1) * chunk_size]
             if not chunk:
                 break
             title_hint = chunk[0].split(":")[0][:48].strip()
-            modules.append(
-                {
-                    "id": f"m{i + 1}",
-                    "title": f"Module {i + 1}: {title_hint}",
-                    "duration_min": max(4, len(chunk) * 2),
-                    "summary": " ".join(chunk[:2]),
-                    "key_points": [c[:180] for c in chunk[:4]],
-                }
-            )
+            modules.append({
+                "id": f"m{i + 1}",
+                "title": f"Module {i + 1}: {title_hint}",
+                "duration_min": max(4, len(chunk) * 2),
+                "summary": " ".join(chunk[:2]),
+                "key_points": [c[:180] for c in chunk[:4]],
+            })
         quiz = _build_quiz_from_sentences(sentences, topic, count=3)
         objectives = [
             f"Explain the core concepts covered in {topic}.",
@@ -539,35 +345,58 @@ def create_course(
             "Pass the scored LMS mastery quiz at 60% or higher.",
         ]
     else:
-        templates = [
-            ("Foundations and Context", f"Introduces the core vocabulary, scope, and purpose of {topic}."),
-            ("Core Concepts and Workflow", f"Walks through the primary rules, structure, and practical steps for {topic}."),
-            ("Applied Practice", f"Guides learners through realistic scenarios and decision checks in {topic}."),
-            ("Quality Check and Edge Cases", f"Covers common mistakes, verification habits, and safe fallbacks for {topic}."),
-            ("Assessment and Review", f"Summarizes takeaways and prepares learners for the scored mastery check."),
-            ("Next Steps and Reference", f"Connects {topic} to further reading and workplace handoff."),
-        ]
-        for i in range(modules_count):
-            m_title, m_desc = templates[i % len(templates)]
-            modules.append(
-                {
-                    "id": f"m{i + 1}",
-                    "title": f"Module {i + 1}: {m_title}",
-                    "duration_min": 8 + i * 2,
-                    "summary": m_desc,
-                    "key_points": [
-                        f"Understand key terminology for {m_title.lower()}",
-                        f"Apply {topic} rules accurately",
-                        "Verify understanding before moving forward",
-                    ],
-                }
-            )
-        quiz = _build_quiz_from_sentences(sentences, topic, count=3)
-        objectives = [
-            f"Explain the core concepts covered in {topic}.",
-            f"Apply structured decision steps from {source_label}.",
-            "Pass the scored LMS mastery quiz at 60% or higher.",
-        ]
+        source_text = (prompt or "").strip()
+        if not source_text:
+            raise ValueError("Provide a course prompt or upload a document.")
+
+        # Dynamic LLM generation only — zero hardcoded domain curricula.
+        sys_prompt = (
+            "You are an expert instructional designer creating a real, LMS-ready SCORM course. "
+            "Respond strictly with valid JSON matching this schema:\n"
+            "{\n"
+            '  "title": "Course Title",\n'
+            '  "objectives": ["Objective 1", "Objective 2", "Objective 3"],\n'
+            '  "modules": [\n'
+            '    {"title": "Module title", "duration_min": 10, "summary": "Rich multi-sentence lesson explanation.", "key_points": ["Point 1", "Point 2", "Hands-on exercise"]}\n'
+            "  ],\n"
+            '  "quiz": [\n'
+            '    {"question": "Specific MCQ question", "options": ["Option A", "Option B", "Option C"], "answer": "Exact matching option text", "rationale": "Why this answer is right"}\n'
+            "  ]\n"
+            "}\n"
+            f"Produce exactly {modules_count} detailed modules and at least 4 realistic quiz questions tailored to level '{level}'."
+        )
+        llm_res = chat_json(system_prompt=sys_prompt, user_prompt=source_text, user_cfg=llm_config)
+        data = llm_res["data"]
+        topic = str(data.get("title") or source_text[:64]).strip()
+        objectives = [str(o) for o in (data.get("objectives") or []) if str(o).strip()]
+        raw_mods = data.get("modules") or []
+        if not raw_mods:
+            raise RuntimeError("LLM did not return any course modules.")
+        modules = []
+        for i, m in enumerate(raw_mods):
+            modules.append({
+                "id": f"m{i + 1}",
+                "title": f"Module {i + 1}: {str(m.get('title', f'Lesson {i+1}')).strip()}",
+                "duration_min": max(3, int(m.get("duration_min") or 10)),
+                "summary": str(m.get("summary") or "").strip(),
+                "key_points": [str(k) for k in (m.get("key_points") or []) if str(k).strip()],
+            })
+        raw_quiz = data.get("quiz") or []
+        quiz = []
+        for idx, q in enumerate(raw_quiz):
+            opts = [str(o) for o in (q.get("options") or [])]
+            ans = str(q.get("answer") or (opts[0] if opts else ""))
+            if len(opts) >= 2 and ans in opts:
+                quiz.append({
+                    "id": f"q{idx + 1}",
+                    "question": str(q.get("question") or "").strip(),
+                    "options": opts,
+                    "answer": ans,
+                    "rationale": str(q.get("rationale") or "").strip(),
+                })
+        if not quiz:
+            raise RuntimeError("LLM did not return valid quiz questions.")
+        source_label = f"LLM ({llm_res['model']})"
 
     cid = f"cw-{_slug(topic)}-{sha256_text(source_text)[:6]}"
     course: Dict[str, Any] = {

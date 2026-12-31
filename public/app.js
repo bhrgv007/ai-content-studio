@@ -26,8 +26,17 @@
       headers: { "Content-Type": "application/json" },
       ...opts,
     });
-    if (!res.ok) throw new Error(`API ${res.status}: ${url}`);
-    return res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `API ${res.status}: ${url}`);
+    return data;
+  }
+
+  function getLlmConfig() {
+    try {
+      return JSON.parse(localStorage.getItem("cs_llm_config") || "{}");
+    } catch (e) {
+      return {};
+    }
   }
 
   function esc(str) {
@@ -1084,7 +1093,7 @@
     const modules_count = Number($("#cw-modules").value || 3);
     statusEl.textContent = "Building LMS-ready course…";
 
-    const payload = { mode: state.cwMode, standard: std, level, modules_count };
+    const payload = { mode: state.cwMode, standard: std, level, modules_count, llm_config: getLlmConfig() };
     if (state.cwMode === "prompt") {
       payload.prompt = $("#cw-prompt").value.trim();
       if (!payload.prompt) {
@@ -1188,6 +1197,39 @@
       $("#ask-input").value = btn.dataset.q;
       submitAsk(btn.dataset.q);
     });
+  });
+
+  // Hydrate saved LLM config (browser-only localStorage, never sent to Git)
+  const savedLlm = getLlmConfig();
+  if (savedLlm.api_key) $("#llm-key").value = savedLlm.api_key;
+  if (savedLlm.model) $("#llm-model").value = savedLlm.model;
+  if (savedLlm.base_url) $("#llm-base").value = savedLlm.base_url;
+  if (savedLlm.api_key) $("#llm-status-hint").textContent = `Key saved for ${savedLlm.model || "openai/gpt-4o-mini"}`;
+
+  $("#btn-llm-save").addEventListener("click", () => {
+    const cfg = {
+      api_key: $("#llm-key").value.trim(),
+      model: $("#llm-model").value.trim() || "openai/gpt-4o-mini",
+      base_url: $("#llm-base").value.trim() || "https://openrouter.ai/api/v1",
+    };
+    localStorage.setItem("cs_llm_config", JSON.stringify(cfg));
+    $("#llm-status-hint").textContent = cfg.api_key ? `Saved locally for ${cfg.model}` : "Cleared saved key";
+  });
+
+  $("#btn-llm-test").addEventListener("click", async () => {
+    const cfg = {
+      api_key: $("#llm-key").value.trim(),
+      model: $("#llm-model").value.trim() || "openai/gpt-4o-mini",
+      base_url: $("#llm-base").value.trim() || "https://openrouter.ai/api/v1",
+    };
+    localStorage.setItem("cs_llm_config", JSON.stringify(cfg));
+    $("#llm-status-hint").textContent = "Testing connection…";
+    try {
+      const r = await api("/api/llm/test", { method: "POST", body: JSON.stringify({ llm_config: cfg }) });
+      $("#llm-status-hint").textContent = `Connected: ${r.model}`;
+    } catch (err) {
+      $("#llm-status-hint").textContent = err.message || "Connection failed";
+    }
   });
 
   // Boot

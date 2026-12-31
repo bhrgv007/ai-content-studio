@@ -84,17 +84,40 @@ def test_courseware():
         r = run_courseware_robot(std)
         assert r["paths_passed"] == r["paths_tested"]
 
-    # Prompt-based course creation
-    p_course = create_course(
-        mode="prompt",
-        prompt="Cardiac valve mechanics and pressure gradients for nursing students",
-        standard="SCORM 1.2",
-        modules_count=3,
-    )
-    assert len(p_course["modules"]) == 3
-    assert len(p_course["quiz"]) == 3
+    # Prompt-based course creation MUST require an LLM API key (zero hardcoded domain curricula)
+    import unittest.mock as mock
+    try:
+        create_course(mode="prompt", prompt="computer beginners course", standard="SCORM 1.2", modules_count=3)
+        raise AssertionError("Prompt mode must fail honestly when no LLM API key is configured")
+    except ValueError as exc:
+        assert "API key" in str(exc)
+
+    fake_llm = {
+        "model": "openai/gpt-4o-mini",
+        "base_url": "https://openrouter.ai/api/v1",
+        "data": {
+            "title": "Dynamic LLM Course",
+            "objectives": ["Learn A", "Apply B"],
+            "modules": [
+                {"title": "Intro", "duration_min": 10, "summary": "Dynamic summary 1.", "key_points": ["Key 1"]},
+                {"title": "Practice", "duration_min": 12, "summary": "Dynamic summary 2.", "key_points": ["Key 2"]},
+            ],
+            "quiz": [
+                {"question": "What is A?", "options": ["Alpha", "Beta", "Gamma"], "answer": "Alpha", "rationale": "A is Alpha."},
+            ],
+        },
+    }
+    with mock.patch("engines.courseware_engine.chat_json", return_value=fake_llm):
+        p_course = create_course(
+            mode="prompt",
+            prompt="Any arbitrary topic generated live by LLM",
+            standard="SCORM 1.2",
+            modules_count=2,
+            llm_config={"api_key": "test-key", "model": "openai/gpt-4o-mini"},
+        )
+    assert p_course["title"] == "Dynamic LLM Course"
+    assert len(p_course["modules"]) == 2
     assert p_course["robot"]["paths_passed"] == 3
-    assert "imsmanifest" not in p_course or True
     assert "<manifest" in p_course["manifest_xml"]
 
     # Document-based course creation (HTML)

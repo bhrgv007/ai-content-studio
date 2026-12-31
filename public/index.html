@@ -462,6 +462,31 @@
 
       <div class="box cw-creator">
         <div class="cw-creator__head">
+          <h2>Model settings (OpenRouter / OpenAI-compatible)</h2>
+          <span class="hint" id="llm-status-hint">Stored only in this browser</span>
+        </div>
+        <div class="cw-options">
+          <div>
+            <label class="field-label" for="llm-key">API key</label>
+            <input id="llm-key" class="input" type="password" placeholder="sk-or-v1-..." autocomplete="off" />
+          </div>
+          <div>
+            <label class="field-label" for="llm-model">Model</label>
+            <input id="llm-model" class="input" type="text" value="openai/gpt-4o-mini" placeholder="openai/gpt-4o-mini" />
+          </div>
+          <div>
+            <label class="field-label" for="llm-base">Base URL</label>
+            <input id="llm-base" class="input" type="text" value="https://openrouter.ai/api/v1" placeholder="https://openrouter.ai/api/v1" />
+          </div>
+          <div class="cw-submit-cell toolbar__actions">
+            <button type="button" class="btn btn--small" id="btn-llm-save">Save key</button>
+            <button type="button" class="btn btn--small" id="btn-llm-test">Test connection</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="box cw-creator">
+        <div class="cw-creator__head">
           <h2>Create LMS-ready course</h2>
           <div class="seg-group" role="group" aria-label="Course source mode" id="cw-mode-btns">
             <button type="button" class="seg is-selected" data-cw-mode="prompt">From prompt</button>
