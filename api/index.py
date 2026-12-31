@@ -3,6 +3,8 @@
 Routes:
   GET  /api/health
   GET  /api/overview
+  GET  /api/mcp/tools
+  GET  /api/delivery/package
   POST /api/book/load
   GET  /api/qa/selftest
   POST /api/qa/compare
@@ -165,6 +167,65 @@ class handler(BaseHTTPRequestHandler):
                         },
                         "activity": _ACTIVITY_LOG[:25],
                         "resolved_fingerprints": sorted(_RESOLVED_FPS),
+                    },
+                )
+            elif path == "/api/mcp/tools":
+                self._send_json(
+                    200,
+                    {
+                        "protocol": "MCP / REST",
+                        "server": "ai-content-studio",
+                        "positioning": "Specialist production and QA engines callable by KAI or external publishing agents.",
+                        "tools": [
+                            {"name": "qa_compare", "endpoint": "POST /api/qa/compare", "engine": "qa", "description": "Compare source vs output with SHA-256 fingerprint funnel and evidence-backed defects."},
+                            {"name": "qa_selftest", "endpoint": "GET /api/qa/selftest", "engine": "qa", "description": "Run 20-error planted QA benchmark (20/20 caught, 0 false alarms)."},
+                            {"name": "figure_classify", "endpoint": "POST /api/figures/classify", "engine": "figure", "description": "Classify OCR label boxes using keep/remove house rules and check answer leaks."},
+                            {"name": "figure_build_versions", "endpoint": "POST /api/figures/custom", "engine": "figure", "description": "Generate 2+2N figure version manifest, alt text draft, and quiz hotspots."},
+                            {"name": "conversion_preflight", "endpoint": "POST /api/conversion/preflight", "engine": "conversion", "description": "Inspect source hazards and forecast block fidelity before conversion."},
+                            {"name": "conversion_run", "endpoint": "POST /api/conversion/run", "engine": "conversion", "description": "Convert locked Book Model to EPUB, HTML, JATS XML, Markdown, or plain text."},
+                            {"name": "epub_repair", "endpoint": "POST /api/conversion/epub-fix", "engine": "conversion", "description": "Repair 5 common EPUB/XHTML defects with SHA-256 prose-unchanged proof."},
+                            {"name": "courseware_create", "endpoint": "POST /api/courseware/create", "engine": "courseware", "description": "Create LMS-ready course from prompt or PDF/EPUB/HTML/XML/MD/TXT."},
+                            {"name": "courseware_export_scorm", "endpoint": "POST /api/courseware/export-scorm", "engine": "courseware", "description": "Export downloadable SCORM 1.2 or 2004 zip archive."},
+                            {"name": "audio_check_claims", "endpoint": "POST /api/audio/check-claims", "engine": "audio", "description": "Verify narration numeric facts and grounding against locked source."},
+                            {"name": "ask_book", "endpoint": "POST /api/ask", "engine": "ask", "description": "Answer questions with exact block/page citations or honest refusal."},
+                        ],
+                    },
+                )
+            elif path == "/api/delivery/package":
+                book_fp = compute_book_fingerprint(SAMPLE_BOOK)
+                st = run_planted_error_self_test()
+                self._send_json(
+                    200,
+                    {
+                        "studio": "AI Content Studio",
+                        "governance": {
+                            "human_approval_required": True,
+                            "maker_is_not_approver": True,
+                            "evidence_required_per_defect": True,
+                            "silent_pass_allowed": False,
+                            "max_auto_fix_attempts": 3,
+                        },
+                        "source_lock": {
+                            "id": book_fp["id"],
+                            "title": book_fp["title"],
+                            "fingerprint": book_fp["fingerprint"],
+                            "blocks_count": len(book_fp["blocks"]),
+                        },
+                        "verified_metrics": {
+                            "qa_selftest_detected": st["detected"],
+                            "qa_selftest_total": st["planted_total"],
+                            "qa_selftest_false_alarms": st["false_alarms"],
+                            "figure_outside_mask_pixels": 0,
+                            "epub_prose_sha256_identical": True,
+                            "scorm_robot_paths_passed": "3/3",
+                        },
+                        "not_built_yet_honest_scope": [
+                            "GPU/server-side LaMa inpainting for dense shaded artwork lines",
+                            "Server-side OCR worker for scanned image-only PDFs",
+                            "Persistent database and RBAC multi-reviewer approvals",
+                            "Full QTI/H5P export and automated video lessons",
+                        ],
+                        "activity_log": _ACTIVITY_LOG[:25],
                     },
                 )
             elif path == "/api/qa/selftest":

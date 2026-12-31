@@ -15,6 +15,7 @@
     resolvedFps: [],
     cwMode: "prompt",
     generatedCourse: null,
+    lastConverted: null,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -485,7 +486,9 @@
     const body = { target };
     if (state.activeBook) body.book = state.activeBook;
     const res = await api("/api/conversion/run", { method: "POST", body: JSON.stringify(body) });
+    state.lastConverted = res;
     $("#conv-out").textContent = res.content;
+    $("#btn-conv-download").disabled = false;
     loadOverview();
   }
 
@@ -1007,7 +1010,71 @@
 
   $("#btn-conv-preflight").addEventListener("click", runPreflight);
   $("#btn-conv-run").addEventListener("click", runConvert);
+  $("#btn-conv-download").addEventListener("click", () => {
+    if (!state.lastConverted) return;
+    const extMap = { EPUB: "opf", HTML: "html", XML: "xml", MD: "md", TXT: "txt" };
+    const ext = extMap[state.lastConverted.target_format] || "txt";
+    const blob = new Blob([state.lastConverted.content], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${state.lastConverted.source_id}.${ext}`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
   $("#btn-epub-fix").addEventListener("click", runEpubFix);
+
+  $("#btn-ov-mcp").addEventListener("click", async () => {
+    const out = $("#ov-mcp-out");
+    if (!out.hidden) { out.hidden = true; return; }
+    const data = await api("/api/mcp/tools");
+    out.hidden = false;
+    out.innerHTML = `<div class="table-wrap" style="margin-top:var(--space-sm)"><table class="data-table"><thead><tr><th>Tool</th><th>Endpoint</th><th>Engine</th><th>Description</th></tr></thead><tbody>${data.tools.map((t) => `<tr><td><strong>${esc(t.name)}</strong></td><td>${esc(t.endpoint)}</td><td>${esc(t.engine)}</td><td>${esc(t.description)}</td></tr>`).join("")}</tbody></table></div>`;
+  });
+
+  $("#btn-ov-delivery").addEventListener("click", async () => {
+    const pkg = await api("/api/delivery/package");
+    const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `ai-content-studio_delivery-report.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  $("#qa-custom-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const srcText = $("#qa-src-text").value.trim();
+    const outText = $("#qa-out-text").value.trim();
+    if (!srcText || !outText) {
+      $("#qa-custom-status").textContent = "Paste both source and output text to compare.";
+      return;
+    }
+    const res = await api("/api/qa/compare", {
+      method: "POST",
+      body: JSON.stringify({ mode: "custom", source_text: srcText, output_text: outText, standards: false, resolved_fingerprints: state.resolvedFps }),
+    });
+    $("#qa-health").textContent = `${res.health_score}/100`;
+    $("#qa-cleared").textContent = `${res.cleared_by_fingerprint}/${res.total_source_blocks}`;
+    $("#qa-open").textContent = res.open_count;
+    $("#qa-resolved").textContent = res.resolved_count;
+    $("#qa-custom-status").textContent = res.open_count === 0 ? "Exact match: 0 differences." : `Found ${res.open_count} difference(s) listed in the Defect board above.`;
+    const tbody = $("#qa-defect-rows");
+    tbody.innerHTML = res.defects.length
+      ? res.defects.map((d) => `<tr><td><span class="tag ${d.severity === "critical" ? "tag--critical" : "tag--major"}">${esc(d.severity)}</span></td><td>${esc(d.check)}</td><td>${esc(d.origin)}</td><td><strong>${esc(d.message)}</strong><br/><span class="mono-small">${esc(JSON.stringify(d.evidence))}</span></td><td>${esc(d.status)}</td><td>Reviewed</td></tr>`).join("")
+      : '<tr><td colspan="6">0 defects found. Custom texts match identically.</td></tr>';
+  });
+
+  $("#btn-cw-use-book").addEventListener("click", () => {
+    state.cwMode = "file";
+    $$("#cw-mode-btns .seg").forEach((b) => b.classList.toggle("is-selected", b.dataset.cwMode === "file"));
+    $("#cw-prompt-pane").hidden = true;
+    $("#cw-file-pane").hidden = false;
+    const text = state.activeBook
+      ? state.activeBook.blocks.map((b) => b.text).join("\n\n")
+      : "The human heart is a four-chambered pump. Deoxygenated blood enters the right atrium through the superior vena cava and moves to the right ventricle. Oxygen-rich blood returns to the left atrium, moves through the mitral valve into the 12 mm thick left ventricle, and is ejected into the aorta.";
+    $("#cw-paste").value = text;
+    $("#cw-create-status").textContent = `Loaded ${state.activeBook ? state.activeBook.title : "Anatomy Ch. 9 demo"} text. Click Build LMS course.`;
+  });
 
   async function buildCourse(e) {
     e.preventDefault();

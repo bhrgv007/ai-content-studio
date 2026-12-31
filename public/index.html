@@ -154,6 +154,20 @@
         </table>
       </div>
 
+      <div class="box cw-output">
+        <div class="cw-creator__head">
+          <div>
+            <h2>KAI and MCP integration contract</h2>
+            <p class="mono-small">KAI handles content creation. Content Studio provides specialist production, figures, LMS courses, and QA proof callable over REST or MCP.</p>
+          </div>
+          <div class="toolbar__actions">
+            <button type="button" class="btn btn--small" id="btn-ov-mcp">View MCP tools</button>
+            <button type="button" class="btn btn--small btn--primary" id="btn-ov-delivery">Download delivery report</button>
+          </div>
+        </div>
+        <div id="ov-mcp-out" hidden></div>
+      </div>
+
       <div class="section-head">
         <h2>Shared activity log</h2>
         <span class="hint">Who, when, engine, action</span>
@@ -238,6 +252,27 @@
           </tbody>
         </table>
       </div>
+
+      <div class="section-head">
+        <h2>Compare any two versions</h2>
+        <span class="hint">Paste source text and output text to catch changed numbers, wording, or missing blocks live</span>
+      </div>
+      <form id="qa-custom-form" class="box cw-form">
+        <div class="split-2">
+          <div>
+            <label class="field-label" for="qa-src-text">Locked source text</label>
+            <textarea id="qa-src-text" class="input cw-textarea" rows="3" placeholder="The left ventricle wall is 12 mm thick and pumps blood into the aorta."></textarea>
+          </div>
+          <div>
+            <label class="field-label" for="qa-out-text">Output or vendor text</label>
+            <textarea id="qa-out-text" class="input cw-textarea" rows="3" placeholder="The left ventricle wall is 15 mm thick and pumps blood into the aorta."></textarea>
+          </div>
+        </div>
+        <div class="cw-options">
+          <button type="submit" class="btn btn--primary">Compare custom pair</button>
+          <span class="mono-small" id="qa-custom-status" aria-live="polite"></span>
+        </div>
+      </form>
     </section>
 
     <!-- ENGINE 2: FIGURE -->
@@ -388,7 +423,10 @@
           <div id="conv-preflight-out">Choose a format and run pre-flight to inspect hazards before conversion.</div>
         </div>
         <div class="box">
-          <h2>Converted output</h2>
+          <div class="cw-creator__head">
+            <h2>Converted output</h2>
+            <button type="button" class="btn btn--small" id="btn-conv-download" disabled>Download file</button>
+          </div>
           <pre class="code-out" id="conv-out">No conversion run yet.</pre>
         </div>
       </div>
@@ -463,7 +501,8 @@
                 <option value="6">6</option>
               </select>
             </div>
-            <div class="cw-submit-cell">
+            <div class="cw-submit-cell toolbar__actions">
+              <button type="button" class="btn" id="btn-cw-use-book">Use active book</button>
               <button type="submit" class="btn btn--primary" id="btn-cw-build">Build LMS course</button>
             </div>
           </div>
