@@ -45,6 +45,7 @@ if str(ROOT) not in sys.path:
 from engines.ask_engine import ask_book, generate_quiz_me, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
 from engines.llm_adapter import chat_json, test_connection as test_llm_connection
+from engines.telemetry import get_telemetry_summary, record_llm_telemetry
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
 from engines.canon_engine import build_canon_graph, check_draft_continuity
 from engines.universal_writers import (
@@ -273,6 +274,7 @@ class handler(BaseHTTPRequestHandler):
                             "epub_prose_sha256_identical": True,
                             "scorm_robot_paths_passed": "3/3",
                         },
+                        "measured_telemetry": get_telemetry_summary(),
                         "not_built_yet_honest_scope": [
                             "GPU/server-side LaMa inpainting for dense shaded artwork lines",
                             "Server-side OCR worker for scanned image-only PDFs",
@@ -296,6 +298,7 @@ class handler(BaseHTTPRequestHandler):
                     content_base64=str(body.get("content_base64", "")),
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
+                record_llm_telemetry("jats", res.get("telemetry"))
                 _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "jats_tag", f"Tagged '{res['source']['filename']}' -> JATS XML (valid={res['validation']['valid']}, low_conf={res['low_confidence_count']})."))
                 self._send_json(200, res)
 
@@ -458,6 +461,7 @@ class handler(BaseHTTPRequestHandler):
                     content_base64=str(body.get("content_base64", "")),
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
+                record_llm_telemetry("jats", res.get("telemetry"))
                 _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "jats_tag", f"Tagged '{res['source']['filename']}' -> JATS XML (valid={res['validation']['valid']}, low_conf={res['low_confidence_count']})."))
                 self._send_json(200, res)
 
@@ -495,6 +499,7 @@ class handler(BaseHTTPRequestHandler):
                     standard=str(body.get("standard", "SCORM 1.2")),
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
+                record_llm_telemetry("simulator", sim.get("telemetry"))
                 _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "create_simulator", f"Converted '{sim['source']['filename']}' ({sim['source']['format']}) into branching simulator '{sim['title']}' ({len(sim['nodes'])} nodes)."))
                 self._send_json(200, sim)
 
@@ -698,6 +703,7 @@ class handler(BaseHTTPRequestHandler):
                     sources=sources,
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
+                record_llm_telemetry("canon", res.get("telemetry"))
                 _ACTIVITY_LOG.insert(0, make_activity("canon-engine", "canon", "build_graph", f"Built canon graph '{res['series_title']}' ({res['counts']['entities']} entities, {res['counts']['timelines']} events)."))
                 self._send_json(200, res)
 

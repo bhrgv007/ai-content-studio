@@ -21,6 +21,7 @@ jobs:
         run: python3 tests/test_engines.py
       - name: Run unseen figures eval
         run: python3 ml/unseen_figures_eval.py
-      - name: Check JS syntax
+      - name: Check JS & smoke test syntax
         run: |
+          python3 -m py_compile tests/e2e_smoke.py
           for f in public/*.js; do node --check "$f"; done

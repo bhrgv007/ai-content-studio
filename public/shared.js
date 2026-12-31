@@ -1,20 +1,20 @@
 /* Shared runtime + global Model Settings modal for all 14 segregated AI Content Studio pages. */
 window.CS = (() => {
   const PAGES = [
-    { href: "/", id: "home", label: "Home" },
-    { href: "/qa.html", id: "qa", label: "QA" },
-    { href: "/figure.html", id: "figure", label: "Figures" },
-    { href: "/convert.html", id: "convert", label: "Convert" },
-    { href: "/jats.html", id: "jats", label: "JATS" },
-    { href: "/courseware.html", id: "courseware", label: "Courseware" },
-    { href: "/simulator.html", id: "simulator", label: "Simulator" },
-    { href: "/audio.html", id: "audio", label: "Audio" },
-    { href: "/ask.html", id: "ask", label: "Ask" },
-    { href: "/canon.html", id: "canon", label: "Canon" },
-    { href: "/widget.html", id: "widget", label: "Widget" },
-    { href: "/comic.html", id: "comic", label: "Comic" },
-    { href: "/narrator.html", id: "narrator", label: "Narrator" },
-    { href: "/regulatory.html", id: "regulatory", label: "Regulatory" },
+    { href: "/", id: "home", label: "Home", group: "core" },
+    { href: "/qa.html", id: "qa", label: "QA Gate", group: "core" },
+    { href: "/figure.html", id: "figure", label: "Figures", group: "core" },
+    { href: "/convert.html", id: "convert", label: "Convert", group: "core" },
+    { href: "/jats.html", id: "jats", label: "JATS XML", group: "core" },
+    { href: "/regulatory.html", id: "regulatory", label: "Regulatory", group: "core" },
+    { href: "/courseware.html", id: "courseware", label: "Courseware", group: "labs" },
+    { href: "/simulator.html", id: "simulator", label: "Simulator", group: "labs" },
+    { href: "/widget.html", id: "widget", label: "Widget", group: "labs" },
+    { href: "/audio.html", id: "audio", label: "Audio", group: "labs" },
+    { href: "/ask.html", id: "ask", label: "Ask", group: "labs" },
+    { href: "/canon.html", id: "canon", label: "Canon", group: "labs" },
+    { href: "/narrator.html", id: "narrator", label: "Narrator", group: "labs" },
+    { href: "/comic.html", id: "comic", label: "Comic", group: "labs" },
   ];
 
   const FORMATS_ACCEPT = ".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf";
@@ -164,7 +164,9 @@ window.CS = (() => {
       </header>
       <nav class="enginenav" aria-label="Studio pages">
         <div class="enginenav__inner" style="flex-wrap:nowrap;overflow-x:auto">
-          ${PAGES.map((p) => `<a href="${p.href}" class="tab ${p.id === activeId ? "is-selected" : ""}" style="text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap;flex:0 0 auto">${esc(p.label)}</a>`).join("")}
+          ${PAGES.filter((p) => p.group === "core").map((p) => `<a href="${p.href}" class="tab ${p.id === activeId ? "is-selected" : ""}" style="text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap;flex:0 0 auto">${esc(p.label)}</a>`).join("")}
+          <span class="mono-small" style="display:inline-flex;align-items:center;padding:0 var(--space-sm);flex:0 0 auto">Labs:</span>
+          ${PAGES.filter((p) => p.group === "labs").map((p) => `<a href="${p.href}" class="tab ${p.id === activeId ? "is-selected" : ""}" style="text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap;flex:0 0 auto">${esc(p.label)}</a>`).join("")}
         </div>
       </nav>
     `;
