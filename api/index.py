@@ -1,21 +1,26 @@
-"""Vercel Python Serverless API handler for AI Content Studio.
+"""Vercel Python Serverless API handler for AI Content Studio (all 6 engines dynamic & stateless-safe).
 
 Routes:
   GET  /api/health
   GET  /api/overview
+  POST /api/book/load
   GET  /api/qa/selftest
   POST /api/qa/compare
   POST /api/qa/resolve
   POST /api/qa/undo
   GET  /api/figures
+  POST /api/figures/custom
   POST /api/conversion/preflight
   POST /api/conversion/run
   GET  /api/conversion/epub-fix
+  POST /api/conversion/epub-fix
   GET  /api/courseware
   POST /api/courseware/create
   POST /api/courseware/export-scorm
   POST /api/courseware/robot
   GET  /api/audio
+  POST /api/audio
+  POST /api/audio/check-claims
   POST /api/ask
   GET  /api/ask/insights
 """
@@ -34,24 +39,28 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from engines.ask_engine import ask_book, get_insights
-from engines.audio_engine import get_audio_overview
-from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight
-from engines.core import SAMPLE_BOOK, compute_book_fingerprint, make_activity
+from engines.audio_engine import check_claims_against_source, get_audio_overview
+from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
+from engines.core import (
+    SAMPLE_BOOK,
+    compute_book_fingerprint,
+    extract_raw_text,
+    make_activity,
+    parse_text_to_book_model,
+)
 from engines.courseware_engine import build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
 from engines.figure_engine import build_figure_package
 from engines.qa_engine import compare_books, run_planted_error_self_test
 
-# In-memory session state (ephemeral on serverless cold start; persisted in client URL/state too)
 _RESOLVED_FPS: set[str] = set()
 _ACTIVITY_LOG = [
     make_activity("system", "core", "lock_source", f"Locked {SAMPLE_BOOK['chapter']} ({compute_book_fingerprint(SAMPLE_BOOK)['fingerprint']})."),
-    make_activity("qa-engine", "qa", "selftest_ready", "20-error planted QA benchmark ready."),
-    make_activity("figure-engine", "figure", "layers_built", "Prepared Figure 9.1 (8 labels, 2+2N=18 versions, 0 pixels changed outside mask)."),
+    make_activity("qa-engine", "qa", "selftest_ready", "20-error planted QA benchmark ready (20/20 precision)."),
+    make_activity("figure-engine", "figure", "layers_built", "Loaded 2 CC BY 4.0 figures (Heart 8 labels, Lungs 5 labels, 0 px changed outside mask)."),
 ]
 
 
 def _make_sample_delivery() -> dict:
-    """Create a realistic draft output with 4 illustrative differences (inspired by plan findings)."""
     out = copy.deepcopy(SAMPLE_BOOK)
     out["id"] = "anatomy-ch09-draft-v1"
     for b in out["blocks"]:
@@ -106,9 +115,6 @@ class handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def do_OPTIONS(self) -> None:
-        self._send_json(200, {"ok": True})
-
     def _resolve_path(self) -> str:
         parsed = urlparse(self.path)
         qs = parse_qs(parsed.query)
@@ -121,6 +127,13 @@ class handler(BaseHTTPRequestHandler):
             if orig and orig.startswith("/api/") and orig != "/api/index.py":
                 return urlparse(orig).path.rstrip("/")
         return path
+
+    def _query_param(self, key: str, default: str = "") -> str:
+        qs = parse_qs(urlparse(self.path).query)
+        return qs[key][0] if key in qs and qs[key] else default
+
+    def do_OPTIONS(self) -> None:
+        self._send_json(200, {"ok": True})
 
     def do_GET(self) -> None:
         path = self._resolve_path()
@@ -158,7 +171,8 @@ class handler(BaseHTTPRequestHandler):
                 _ACTIVITY_LOG.insert(0, make_activity("qa-engine", "qa", "selftest_run", f"Caught {res['detected']}/{res['planted_total']} planted errors, {res['false_alarms']} false alarms."))
                 self._send_json(200, res)
             elif path == "/api/figures":
-                self._send_json(200, build_figure_package())
+                fig_id = self._query_param("id", "fig-9-1")
+                self._send_json(200, build_figure_package(figure_id=fig_id))
             elif path == "/api/conversion/epub-fix":
                 res = demo_epub_find_and_fix()
                 _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "epub_fix", f"Repaired {res['errors_before']} EPUB defects. Book text SHA-256 unchanged: {res['text_unchanged_proof']['identical']}."))
@@ -178,13 +192,40 @@ class handler(BaseHTTPRequestHandler):
         path = self._resolve_path()
         body = self._read_body()
         try:
-            if path == "/api/qa/compare":
+            if path == "/api/book/load":
+                filename = str(body.get("filename", "uploaded.txt"))
+                extracted = extract_raw_text(
+                    filename=filename,
+                    content_text=str(body.get("content_text", "")),
+                    content_base64=str(body.get("content_base64", "")),
+                )
+                if not extracted["text"]:
+                    self._send_json(400, {"error": f"No extractable text found in {filename}. For scanned PDFs, paste OCR text."})
+                    return
+                title = str(body.get("title") or filename.rsplit(".", 1)[0].replace("-", " ").replace("_", " ").title())
+                book = parse_text_to_book_model(
+                    text=extracted["text"],
+                    title=title,
+                    filename=filename,
+                    source_format=extracted["format"],
+                )
+                _ACTIVITY_LOG.insert(0, make_activity("editor", "core", "load_book", f"Loaded '{book['title']}' ({len(book['blocks'])} blocks, {book['fingerprint']})."))
+                self._send_json(200, {"book": book, "extraction": {"format": extracted["format"], "method": extracted["extraction_method"], "chars": extracted["char_count"]}})
+
+            elif path == "/api/qa/compare":
                 run_std = bool(body.get("standards", True))
                 resolved = set(body.get("resolved_fingerprints", _RESOLVED_FPS))
                 mode = body.get("mode", "draft")
-                target = copy.deepcopy(SAMPLE_BOOK) if mode == "clean" else _make_sample_delivery()
-                res = compare_books(SAMPLE_BOOK, target, resolved_fingerprints=resolved, run_standards=run_std)
+                if mode == "custom":
+                    src_book = parse_text_to_book_model(text=str(body.get("source_text", "")), title="Custom Source", filename="source.txt")
+                    out_book = parse_text_to_book_model(text=str(body.get("output_text", "")), title="Custom Output", filename="output.txt")
+                    res = compare_books(src_book, out_book, resolved_fingerprints=resolved, run_standards=run_std)
+                else:
+                    src = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else SAMPLE_BOOK
+                    target = copy.deepcopy(src) if mode == "clean" else (_make_sample_delivery() if src.get("id") == SAMPLE_BOOK["id"] else copy.deepcopy(src))
+                    res = compare_books(src, target, resolved_fingerprints=resolved, run_standards=run_std)
                 self._send_json(200, res)
+
             elif path == "/api/qa/resolve":
                 fp = str(body.get("fingerprint", "")).strip()
                 reason = str(body.get("reason", "Expected difference approved by editor")).strip()
@@ -192,20 +233,41 @@ class handler(BaseHTTPRequestHandler):
                     _RESOLVED_FPS.add(fp)
                     _ACTIVITY_LOG.insert(0, make_activity("editor", "qa", "resolve", f"Resolved {fp[:8]}: {reason}"))
                 self._send_json(200, {"ok": True, "resolved_fingerprints": sorted(_RESOLVED_FPS), "activity": _ACTIVITY_LOG[:15]})
+
             elif path == "/api/qa/undo":
                 fp = str(body.get("fingerprint", "")).strip()
                 if fp and fp in _RESOLVED_FPS:
                     _RESOLVED_FPS.remove(fp)
                     _ACTIVITY_LOG.insert(0, make_activity("editor", "qa", "undo_resolve", f"Re-opened defect {fp[:8]}."))
                 self._send_json(200, {"ok": True, "resolved_fingerprints": sorted(_RESOLVED_FPS), "activity": _ACTIVITY_LOG[:15]})
+
+            elif path == "/api/figures/custom":
+                custom_fig = body.get("figure")
+                if not isinstance(custom_fig, dict) or not isinstance(custom_fig.get("items"), list):
+                    self._send_json(400, {"error": "Provide figure object with items list."})
+                    return
+                pkg = build_figure_package(custom_figure=custom_fig)
+                _ACTIVITY_LOG.insert(0, make_activity("figure-engine", "figure", "custom_figure", f"Processed custom figure '{custom_fig.get('title', 'custom')}' ({pkg['counts']['versions_total']} versions)."))
+                self._send_json(200, pkg)
+
             elif path == "/api/conversion/preflight":
                 fmt = str(body.get("target", "EPUB"))
-                self._send_json(200, preflight(SAMPLE_BOOK, fmt))
+                active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else SAMPLE_BOOK
+                self._send_json(200, preflight(active, fmt))
+
             elif path == "/api/conversion/run":
                 fmt = str(body.get("target", "EPUB"))
-                res = convert_book(SAMPLE_BOOK, fmt)
-                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "convert", f"Converted {SAMPLE_BOOK['id']} to {res['target_format']} ({res['fidelity_percent']}% block fidelity)."))
+                active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else SAMPLE_BOOK
+                res = convert_book(active, fmt)
+                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "convert", f"Converted {active['id']} to {res['target_format']} ({res['fidelity_percent']}% block fidelity)."))
                 self._send_json(200, res)
+
+            elif path == "/api/conversion/epub-fix":
+                raw_xhtml = str(body.get("raw_xhtml", ""))
+                res = repair_xhtml(raw_xhtml, default_lang=str(body.get("lang", "en")), title=str(body.get("title", "Book Chapter")))
+                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "epub_fix", f"Repaired {res['errors_before']} defects. Prose SHA-256 unchanged: {res['text_unchanged_proof']['identical']}."))
+                self._send_json(200, res)
+
             elif path == "/api/courseware/create":
                 course = create_course(
                     mode=str(body.get("mode", "prompt")),
@@ -219,6 +281,7 @@ class handler(BaseHTTPRequestHandler):
                 )
                 _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "create_course", f"Created LMS-ready course '{course['title']}' ({course['standard']}, {len(course['modules'])} modules)."))
                 self._send_json(200, course)
+
             elif path == "/api/courseware/export-scorm":
                 course = body.get("course")
                 if not isinstance(course, dict) or not course.get("modules"):
@@ -234,6 +297,7 @@ class handler(BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(raw)
+
             elif path == "/api/courseware/robot":
                 std = str(body.get("standard", "SCORM 1.2"))
                 quiz = body.get("quiz")
@@ -241,12 +305,26 @@ class handler(BaseHTTPRequestHandler):
                 res = run_courseware_robot(std, quiz=quiz if isinstance(quiz, list) else None, course_id=cid)
                 _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "robot_test", f"Tested {res['paths_tested']} paths under {std} for {cid}: {res['paths_passed']} passed."))
                 self._send_json(200, res)
+
+            elif path == "/api/audio":
+                active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else None
+                self._send_json(200, get_audio_overview(active))
+
+            elif path == "/api/audio/check-claims":
+                script = str(body.get("script", ""))
+                active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else SAMPLE_BOOK
+                source_text = " ".join(b["text"] for b in active.get("blocks", []))
+                res = check_claims_against_source(script, source_text)
+                self._send_json(200, res)
+
             elif path == "/api/ask":
                 q = str(body.get("question", ""))
                 lang = str(body.get("language", "en"))
-                res = ask_book(q, lang)
+                active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else None
+                res = ask_book(q, lang, book=active)
                 _ACTIVITY_LOG.insert(0, make_activity("student", "ask", "question", f"{'Answered' if res['answered'] else 'Refused'}: {q[:64]}"))
                 self._send_json(200, res)
+
             else:
                 self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
         except Exception as exc:

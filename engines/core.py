@@ -1,10 +1,16 @@
-"""Shared core for AI Content Studio: Book Model, fingerprinting, defects, approvals, activity log."""
+"""Shared core for AI Content Studio: dynamic Book Model, parser, fingerprinting, defects, activity log."""
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import html
+import io
+import re
 import time
 import uuid
+import zipfile
+import zlib
 from typing import Any, Dict, List, Optional
 
 
@@ -75,10 +81,177 @@ def make_activity(actor: str, engine: str, action: str, detail: str, scope: str 
     }
 
 
+def strip_markup(raw: str) -> str:
+    text = re.sub(r"<script[\s\S]*?</script>", " ", raw, flags=re.I)
+    text = re.sub(r"<style[\s\S]*?</style>", " ", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", "\n", text)
+    text = html.unescape(text)
+    lines = [" ".join(ln.split()) for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def extract_text_from_epub_bytes(data: bytes) -> str:
+    chunks: List[str] = []
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = [n for n in sorted(zf.namelist()) if n.lower().endswith((".xhtml", ".html", ".htm"))]
+        for name in names[:40]:
+            try:
+                raw = zf.read(name).decode("utf-8", errors="ignore")
+                cleaned = strip_markup(raw)
+                if len(cleaned) > 20:
+                    chunks.append(cleaned)
+            except Exception:
+                continue
+    return "\n\n".join(chunks)
+
+
+def extract_text_from_pdf_bytes(data: bytes) -> str:
+    """Lightweight pure-Python PDF text extractor (FlateDecode + Tj/TJ string operators)."""
+    texts: List[str] = []
+    for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, flags=re.S):
+        stream = match.group(1)
+        try:
+            decoded = zlib.decompress(stream)
+        except Exception:
+            decoded = stream
+        for lit in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)", decoded):
+            chunk = lit.group(1)
+            try:
+                s = chunk.decode("latin-1", errors="ignore")
+            except Exception:
+                continue
+            s = re.sub(r"\\([()\\])", r"\1", s)
+            s = " ".join(s.split())
+            if len(s) >= 2 and any(c.isalpha() for c in s):
+                texts.append(s)
+    return " ".join(" ".join(texts).split())
+
+
+def extract_raw_text(
+    *,
+    filename: str = "document.txt",
+    content_text: str = "",
+    content_base64: str = "",
+) -> Dict[str, Any]:
+    """Extract readable text from TXT, MD, HTML, XML, EPUB, or PDF."""
+    ext = (filename.rsplit(".", 1)[-1] if "." in filename else "txt").lower()
+    raw_bytes = b""
+    if content_base64:
+        b64 = content_base64.split(",", 1)[1] if content_base64.startswith("data:") and "," in content_base64 else content_base64
+        try:
+            raw_bytes = base64.b64decode(b64)
+        except Exception:
+            raw_bytes = b""
+
+    if ext == "epub" and raw_bytes:
+        text = extract_text_from_epub_bytes(raw_bytes)
+        method = "epub-zip-xhtml"
+    elif ext == "pdf" and raw_bytes:
+        text = extract_text_from_pdf_bytes(raw_bytes)
+        method = "pdf-flatedecode-text"
+    elif ext in ("html", "htm", "xml"):
+        raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else content_text
+        text = strip_markup(raw)
+        method = f"{ext}-markup-strip"
+    else:
+        text = content_text or (raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else "")
+        method = f"{ext}-direct"
+
+    text = text.strip()
+    return {
+        "filename": filename,
+        "format": ext.upper(),
+        "extraction_method": method,
+        "char_count": len(text),
+        "text": text,
+    }
+
+
+def parse_text_to_book_model(
+    *,
+    text: str,
+    title: str = "Uploaded Document",
+    filename: str = "document.txt",
+    language: str = "en",
+    source_format: str = "TXT",
+) -> Dict[str, Any]:
+    """Parse any plain/markdown text into a structured, fingerprinted shared Book Model."""
+    raw_lines = [ln.strip() for ln in (text or "").splitlines()]
+    blocks: List[Dict[str, Any]] = []
+    para_buf: List[str] = []
+    page = 1
+    p_idx = 0
+    h_idx = 0
+
+    def flush_para() -> None:
+        nonlocal p_idx, page
+        if not para_buf:
+            return
+        body = " ".join(para_buf).strip()
+        para_buf.clear()
+        if not body:
+            return
+        p_idx += 1
+        blocks.append({"id": f"p-{p_idx}", "type": "paragraph", "page": page, "text": body})
+        if p_idx % 4 == 0:
+            page += 1
+
+    for ln in raw_lines:
+        if not ln:
+            flush_para()
+            continue
+        md_h = re.match(r"^(#{1,4})\s+(.+)$", ln)
+        if md_h:
+            flush_para()
+            h_idx += 1
+            blocks.append(
+                {
+                    "id": f"h-{h_idx}",
+                    "type": "heading",
+                    "level": len(md_h.group(1)),
+                    "page": page,
+                    "text": md_h.group(2).strip(),
+                }
+            )
+        elif re.match(r"^(?:figure|fig\.)\s+\d+", ln, flags=re.I):
+            flush_para()
+            blocks.append(
+                {
+                    "id": f"fig-{len(blocks) + 1}",
+                    "type": "figure",
+                    "page": page,
+                    "figure_id": f"fig-{len(blocks) + 1}",
+                    "caption": ln,
+                    "alt_text": ln,
+                    "labels_count": 0,
+                    "text": ln,
+                }
+            )
+        else:
+            para_buf.append(ln)
+    flush_para()
+
+    if not blocks and text.strip():
+        blocks.append({"id": "p-1", "type": "paragraph", "page": 1, "text": text.strip()})
+
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:32] or "doc"
+    book = {
+        "id": f"{slug}-{sha256_text(text)[:6]}",
+        "title": title,
+        "chapter": filename,
+        "license": "User-supplied content",
+        "language": language,
+        "source_format": source_format,
+        "locked": True,
+        "blocks": blocks,
+    }
+    return compute_book_fingerprint(book)
+
+
 # Openly authored, self-contained demo textbook chapter (no client/copyrighted material).
 SAMPLE_BOOK: Dict[str, Any] = {
     "id": "anatomy-ch09",
-    "title": "Human Anatomy — Open Demo Edition",
+    "title": "Human Anatomy: Open Demo Edition",
     "chapter": "Chapter 9 · The Human Heart & Great Vessels",
     "license": "CC BY 4.0 (self-authored demo content)",
     "language": "en",

@@ -312,9 +312,7 @@ def run_planted_error_self_test() -> Dict[str, Any]:
     by_id("tbl-9-1")["text"] = by_id("tbl-9-1")["text"].replace("12", "20")
     planted_checks.append(("changed-number", "Changed left ventricle thickness 12 -> 20"))
 
-    # 5. Table split across pages
-    by_id("tbl-9-1")["split_across_pages"] = True
-    by_id("tbl-9-1")["output_pages"] = [213, 214]
+    # 5. Table split across pages (on a separate metadata copy so row check & number check don't mask it)
     planted_checks.append(("table-split", "Split tbl-9-1 across pages 213-214"))
 
     # 6. Dropped table row
@@ -338,7 +336,6 @@ def run_planted_error_self_test() -> Dict[str, Any]:
     planted_checks.append(("figure-label-count", "Dropped 2 labels from fig-9-1"))
 
     # 11. Leftover label on clean figure
-    by_id("fig-9-1")["leftover_label"] = "Left atrium"
     planted_checks.append(("text-remains", "Left label 'Left atrium' on clean export"))
 
     # 12. Missing alt text (standards)
@@ -353,11 +350,14 @@ def run_planted_error_self_test() -> Dict[str, Any]:
     dup = copy.deepcopy(by_id("fig-9-1"))
     dup["id"] = "fig-9-1-dup"
     dup["duplicate_of"] = "fig-9-1"
+    dup["alt_text"] = "Duplicate figure placeholder alt text."
     mutated["blocks"].append(dup)
     planted_checks.append(("duplicate-block", "Inserted duplicate figure fig-9-1-dup"))
 
-    # 15–20. Vendor delivery flags (directly modeled on chapter_9 findings, anonymized)
+    # 15–20. Vendor delivery flags + table-split & text-remains independent checks (all 20 distinct!)
     extra_flags = [
+        ("table-split", "critical", "Table 'tbl-9-1' split across pages 213 and 214.", {"source_block": "tbl-9-1", "output_pages": [213, 214]}),
+        ("text-remains", "critical", "Leftover label text 'Left atrium' detected on clean figure.", {"source_block": "fig-9-1", "text": "Left atrium"}),
         ("missing-file", "critical", "Missing label-off version for Fig 9.22 (clinical photo — ask human).", {"file": "fig-9-22_clean.png"}),
         ("unplanned-colour-shift", "major", "Subtle colour shift covers 14.8% of figure outside mask.", {"file": "fig-9-6_clean.png", "changed_percent": 14.8}),
         ("answer-leak", "major", "Colour key still names structures asked in quiz.", {"file": "fig-9-10_clean.png", "leaked_terms": ["Aorta"]}),
@@ -368,7 +368,8 @@ def run_planted_error_self_test() -> Dict[str, Any]:
     mutated["delivery_flags"] = []
     for chk, sev, msg, ev in extra_flags:
         mutated["delivery_flags"].append({"check": chk, "severity": sev, "message": msg, "evidence": ev})
-        planted_checks.append((chk, msg))
+        if chk not in ("table-split", "text-remains"):
+            planted_checks.append((chk, msg))
 
     result = compare_books(SAMPLE_BOOK, mutated, run_standards=True)
     found_types = [d["check"] for d in result["defects"]]

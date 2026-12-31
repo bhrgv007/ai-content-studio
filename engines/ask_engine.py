@@ -51,8 +51,9 @@ def _tokens(text: str) -> List[str]:
     return [w for w in words if len(w) > 2 and w not in _STOP]
 
 
-def ask_book(question: str, language: str = "en") -> Dict[str, Any]:
-    """Retrieve grounded passages from SAMPLE_BOOK, cite exact blocks, or honestly refuse."""
+def ask_book(question: str, language: str = "en", book: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """Retrieve grounded passages from active book (or SAMPLE_BOOK), cite exact blocks, or honestly refuse."""
+    active = book or SAMPLE_BOOK
     q_clean = (question or "").strip()
     if not q_clean:
         return {"answered": False, "refusal_reason": "empty", "answer": "Enter a question about Chapter 9.", "citations": [], "figure_highlight": None}
@@ -82,7 +83,7 @@ def ask_book(question: str, language: str = "en") -> Dict[str, Any]:
 
     q_toks = set(_tokens(q_clean))
     scored = []
-    for b in SAMPLE_BOOK["blocks"]:
+    for b in active["blocks"]:
         if b["type"] == "heading":
             continue
         b_toks = set(_tokens(b["text"]))
@@ -108,7 +109,7 @@ def ask_book(question: str, language: str = "en") -> Dict[str, Any]:
         return {
             "answered": False,
             "refusal_reason": "not_in_book",
-            "answer": "Not in this book. No passage in Chapter 9 covers this question.",
+            "answer": f"Not in this book. No passage in '{active.get('title', 'active document')}' covers this question.",
             "citations": [],
             "figure_highlight": None,
             "claim_check": "refused_ungrounded",

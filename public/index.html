@@ -78,6 +78,26 @@
         </div>
       </div>
 
+      <div class="box cw-output">
+        <div class="cw-creator__head">
+          <div>
+            <h2>Active book source</h2>
+            <p class="mono-small" id="active-book-meta">Default: Human Anatomy Ch. 9 (CC BY 4.0). Load any PDF, EPUB, HTML, XML, MD, or TXT to drive all six engines.</p>
+          </div>
+          <button type="button" class="btn btn--small" id="btn-book-reset" hidden>Reset to demo book</button>
+        </div>
+        <form id="book-load-form" class="cw-options">
+          <div>
+            <label class="field-label" for="book-file">Upload source file</label>
+            <input id="book-file" class="input" type="file" accept=".pdf,.epub,.html,.htm,.xml,.md,.txt" />
+          </div>
+          <div class="cw-submit-cell">
+            <button type="submit" class="btn btn--primary">Load into studio</button>
+          </div>
+        </form>
+        <p class="quiz-feedback" id="book-load-status" aria-live="polite"></p>
+      </div>
+
       <div class="section-head">
         <h2>Engine board</h2>
         <span class="hint">Select any row to open its workbench</span>
@@ -227,6 +247,12 @@
           <p class="sub">Original art stays untouched. Labels, leader lines, masks, and quiz hotspots live on separate layers.</p>
         </div>
         <div class="toolbar__actions">
+          <select id="fig-select" class="input" aria-label="Select open-source diagram">
+            <option value="fig-9-1">Figure 9.1: Heart (CC BY 4.0)</option>
+            <option value="fig-9-2">Figure 9.2: Lungs (CC BY 4.0)</option>
+          </select>
+          <label class="btn" for="fig-upload">Upload real figure</label>
+          <input id="fig-upload" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden />
           <span class="proof-badge" id="fig-proof">0 pixels outside mask</span>
         </div>
       </div>
@@ -275,6 +301,11 @@
           <div class="fig-meta-bar">
             <span id="fig-version-caption">Showing all 8 labels and 4 kept items</span>
             <span id="fig-counts">2+2N = 18 files</span>
+          </div>
+          <div class="fig-export-bar">
+            <button type="button" class="btn btn--small" id="btn-fig-export-png">Download current PNG</button>
+            <button type="button" class="btn btn--small" id="btn-fig-export-json">Download 2+2N JSON</button>
+            <span class="hint" id="btn-fig-add-hint" hidden>Click image to label</span>
           </div>
         </div>
 
@@ -357,8 +388,12 @@
       </div>
 
       <div class="section-head">
-        <h2>EPUB find and fix (5 common errors)</h2>
+        <h2>EPUB / XHTML find and fix (5 common errors)</h2>
         <button class="btn btn--primary" id="btn-epub-fix">Run repair + proof</button>
+      </div>
+      <div class="box cw-output">
+        <label class="field-label" for="epub-raw-input">Optional: paste any HTML/XHTML to repair dynamically (leave blank for built-in broken EPUB sample)</label>
+        <textarea id="epub-raw-input" class="input cw-textarea" rows="3" placeholder="<html><body><h1>Chapter</h1><h3>Section</h3><img src='fig.png' /><a href='#missing'>Ref</a></body></html>"></textarea>
       </div>
       <div id="epub-fix-out" class="box">
         <p>Run repair to fix missing language, missing identifier, heading order skip, missing alt text, and broken internal link, and verify the book prose SHA-256 hash is identical before and after.</p>
@@ -509,6 +544,19 @@
       </div>
 
       <div class="audio-grid" id="audio-tracks"></div>
+
+      <div class="section-head">
+        <h2>Live claim checker</h2>
+        <span class="hint">Verifies numeric facts and grounding against the active book</span>
+      </div>
+      <form id="audio-claim-form" class="box cw-form">
+        <label class="field-label" for="audio-claim-input">Paste an explanation script to verify against source</label>
+        <textarea id="audio-claim-input" class="input cw-textarea" rows="2" placeholder="Example: The left ventricle wall is 25 mm thick and pumps blood through the aorta."></textarea>
+        <div class="cw-options">
+          <button type="submit" class="btn btn--primary">Check claims</button>
+          <span id="audio-claim-result" class="mono-small" aria-live="polite"></span>
+        </div>
+      </form>
 
       <div class="section-head">
         <h2>Pronunciation glossary</h2>

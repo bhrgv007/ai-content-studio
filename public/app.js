@@ -1,7 +1,11 @@
 (() => {
   const state = {
     tab: "overview",
+    activeBook: null,
+    figId: "fig-9-1",
     figData: null,
+    figCustomImg: null,
+    figCustomName: "",
     figVersion: "labelled",
     figTargetId: "t04",
     quizCurrent: null,
@@ -158,9 +162,13 @@
     loadOverview();
   }
 
-  async function loadFigure() {
-    const data = await api("/api/figures");
+  async function loadFigure(figId) {
+    const id = figId || state.figId || "fig-9-1";
+    state.figId = id;
+    const data = await api(`/api/figures?id=${encodeURIComponent(id)}`);
     state.figData = data;
+    const removable = data.figure.items.filter((i) => i.action === "remove");
+    state.figTargetId = removable[0] ? removable[0].id : "";
     $("#fig-proof").textContent = `${data.proof.outside_mask_changed_pixels} px changed outside mask`;
     $("#fig-counts").textContent = `2+2N = ${data.counts.versions_total} files`;
     $("#fig-alt-text").textContent = data.alt_text_draft;
@@ -219,12 +227,40 @@
     if (!state.figData) return;
     const svgNS = "http://www.w3.org/2000/svg";
     const items = state.figData.figure.items;
+    const artG = $("#layer-art");
     const maskG = $("#layer-part-mask");
     const linesG = $("#layer-lines");
     const labelsG = $("#layer-labels");
     maskG.innerHTML = "";
     linesG.innerHTML = "";
     labelsG.innerHTML = "";
+
+    // Swap base artwork cleanly between uploaded real figure OR open-source CC BY 4.0 diagrams
+    if (state.figCustomImg) {
+      artG.innerHTML = `<image href="${state.figCustomImg}" x="0" y="0" width="720" height="480" preserveAspectRatio="xMidYMid meet" />`;
+    } else if (state.figId === "fig-9-2") {
+      artG.innerHTML = `
+        <rect x="0" y="0" width="720" height="480" fill="#f2f4f7" />
+        <rect x="344" y="68" width="32" height="100" fill="#9fb0cc" stroke="#1b2230" stroke-width="2" />
+        <path d="M344 168 L302 204 M376 168 L418 204" stroke="#1b2230" stroke-width="10" stroke-linecap="round" />
+        <path d="M312 168 C250 170, 214 236, 214 342 C258 358, 326 350, 326 286 Z" fill="#d35444" fill-opacity="0.72" stroke="#1b2230" stroke-width="2" />
+        <path d="M408 168 C470 170, 506 236, 506 342 C462 358, 394 350, 394 286 Z" fill="#d35444" fill-opacity="0.72" stroke="#1b2230" stroke-width="2" />
+        <path d="M206 376 Q360 348 514 376 L514 398 Q360 374 206 398 Z" fill="#6b7280" stroke="#1b2230" stroke-width="2" />
+      `;
+    } else {
+      artG.innerHTML = `
+        <rect x="0" y="0" width="720" height="480" fill="#f2f4f7" />
+        <rect x="268" y="88" width="38" height="94" fill="#3a64b0" stroke="#1b2230" stroke-width="2" />
+        <path d="M330 146 C330 68, 392 62, 404 114 L404 152 L364 152 L364 116 C360 98, 352 102, 352 146 Z" fill="#c0392b" stroke="#1b2230" stroke-width="2" />
+        <path d="M342 178 L342 132 L416 132 L416 168 Z" fill="#4f7cc4" stroke="#1b2230" stroke-width="2" />
+        <ellipse cx="288" cy="216" rx="44" ry="42" fill="#4f7cc4" stroke="#1b2230" stroke-width="2" />
+        <ellipse cx="412" cy="206" rx="40" ry="38" fill="#d35444" stroke="#1b2230" stroke-width="2" />
+        <path d="M254 252 L352 252 L362 372 C320 384, 266 346, 254 252 Z" fill="#3a64b0" stroke="#1b2230" stroke-width="2" />
+        <path d="M352 252 L456 244 C466 320, 428 386, 362 372 Z" fill="#c0392b" stroke="#1b2230" stroke-width="4" />
+        <line x1="352" y1="242" x2="362" y2="372" stroke="#1b2230" stroke-width="4" />
+        <path d="M380 250 L414 250 L402 266 L390 266 Z" fill="#f7f2e7" stroke="#1b2230" stroke-width="2" />
+      `;
+    }
 
     const ver = state.figVersion;
     const target = state.figTargetId;
@@ -349,7 +385,9 @@
 
   async function runPreflight() {
     const target = $("#conv-target").value;
-    const res = await api("/api/conversion/preflight", { method: "POST", body: JSON.stringify({ target }) });
+    const body = { target };
+    if (state.activeBook) body.book = state.activeBook;
+    const res = await api("/api/conversion/preflight", { method: "POST", body: JSON.stringify(body) });
     $("#conv-preflight-out").innerHTML = `
       <p><strong>Target:</strong> ${esc(res.target_format)} | <strong>Forecast fidelity:</strong> ${esc(res.forecast_fidelity_percent)}%</p>
       ${res.findings.map((f) => `<p><span class="tag ${f.risk === "high" ? "tag--critical" : "tag--major"}">${esc(f.risk)}</span> p.${esc(f.page)} (${esc(f.block_id)}): ${esc(f.finding)}</p>`).join("")}
@@ -359,13 +397,18 @@
 
   async function runConvert() {
     const target = $("#conv-target").value;
-    const res = await api("/api/conversion/run", { method: "POST", body: JSON.stringify({ target }) });
+    const body = { target };
+    if (state.activeBook) body.book = state.activeBook;
+    const res = await api("/api/conversion/run", { method: "POST", body: JSON.stringify(body) });
     $("#conv-out").textContent = res.content;
     loadOverview();
   }
 
   async function runEpubFix() {
-    const res = await api("/api/conversion/epub-fix");
+    const raw = $("#epub-raw-input").value.trim();
+    const res = raw
+      ? await api("/api/conversion/epub-fix", { method: "POST", body: JSON.stringify({ raw_xhtml: raw }) })
+      : await api("/api/conversion/epub-fix");
     $("#epub-fix-out").innerHTML = `
       <p><strong>Errors before:</strong> ${res.errors_before} | <strong>After repair:</strong> ${res.errors_after} | <strong>Book text unchanged:</strong> <span class="tag tag--ok">${res.text_unchanged_proof.identical ? "SHA-256 IDENTICAL" : "CHANGED"}</span></p>
       <p class="mono-small">Before hash: ${esc(res.text_unchanged_proof.before_fingerprint)} | After hash: ${esc(res.text_unchanged_proof.after_fingerprint)}</p>
@@ -409,7 +452,9 @@
   }
 
   async function loadAudio() {
-    const data = await api("/api/audio");
+    const data = state.activeBook
+      ? await api("/api/audio", { method: "POST", body: JSON.stringify({ book: state.activeBook }) })
+      : await api("/api/audio");
     $("#audio-claim-badge").textContent = `${data.unsupported_claims_total} unsupported claims`;
     $("#audio-tracks").innerHTML = data.tracks.map((t) => `
       <article class="audio-card">
@@ -449,7 +494,9 @@
   }
 
   async function submitAsk(question) {
-    const res = await api("/api/ask", { method: "POST", body: JSON.stringify({ question, language: "en" }) });
+    const body = { question, language: "en" };
+    if (state.activeBook) body.book = state.activeBook;
+    const res = await api("/api/ask", { method: "POST", body: JSON.stringify(body) });
     const cites = (res.citations || []).map((c) => `p.${c.page} [${c.block}]`).join(", ");
     $("#ask-answer").innerHTML = `
       <p><span class="tag ${res.answered ? "tag--ok" : "tag--major"}">${res.answered ? "grounded" : esc(res.refusal_reason || "refused")}</span></p>
@@ -503,6 +550,200 @@
   });
   $("#btn-quiz-start").addEventListener("click", startQuiz);
   $("#btn-quiz-submit").addEventListener("click", () => checkQuizAnswer($("#quiz-select").value));
+  $("#fig-select").addEventListener("change", (e) => {
+    state.figCustomImg = null;
+    state.figCustomName = "";
+    $("#btn-fig-add-hint").hidden = true;
+    loadFigure(e.target.value);
+  });
+
+  $("#fig-upload").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const dataUrl = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ""));
+      r.onerror = () => reject(new Error("Image read failed"));
+      r.readAsDataURL(file);
+    });
+    state.figCustomImg = dataUrl;
+    state.figCustomName = file.name;
+    const customFig = {
+      figure: file.name,
+      title: `Uploaded figure: ${file.name}`,
+      size: [720, 480],
+      license: "User-supplied image",
+      source_type: "raster/svg upload",
+      items: [
+        {
+          id: "u01", text: "Uploaded image ready (click image to add label)",
+          box: [24, 24, 390, 50], kind: "caption", action: "keep",
+          reason: "Upload status note — replace by clicking image to add real labels",
+          leader: null, tips: [], part_area: null, confidence: 1.0, status: "approved",
+        },
+      ],
+    };
+    const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: customFig }) });
+    state.figData = pkg;
+    state.figVersion = "labelled";
+    state.figTargetId = "";
+    $("#btn-fig-add-hint").hidden = false;
+    $("#fig-proof").textContent = "0 px changed outside mask";
+    $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
+    $("#fig-alt-text").textContent = pkg.alt_text_draft;
+    renderHeartSVG();
+    const tbody = $("#fig-item-rows");
+    tbody.innerHTML = pkg.figure.items.map((item) => `
+      <tr>
+        <td><strong>${esc(item.text)}</strong></td>
+        <td>${esc(item.kind)}</td>
+        <td><span class="tag">${esc(item.action)}</span></td>
+        <td>${esc(item.reason)}</td>
+        <td>${Math.round(item.confidence * 100)}%</td>
+        <td>Kept</td>
+      </tr>
+    `).join("");
+  });
+
+  $("#heart-svg").addEventListener("click", async (e) => {
+    if (!state.figCustomImg || state.quizCurrent) return;
+    const pt = $("#heart-svg").createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const ctm = $("#heart-svg").getScreenCTM();
+    if (!ctm) return;
+    const loc = pt.matrixTransform(ctm.inverse());
+    const labelText = window.prompt("Enter label name for this structure:");
+    if (!labelText || !labelText.trim()) return;
+    const x = Math.round(Math.max(40, Math.min(680, loc.x)));
+    const y = Math.round(Math.max(40, Math.min(440, loc.y)));
+    const bx = x < 360 ? 28 : 500;
+    const by = Math.max(54, Math.min(410, y - 14));
+    const id = `u${Date.now().toString().slice(-4)}`;
+    const newItem = {
+      id,
+      text: labelText.trim(),
+      box: [bx, by, bx + Math.min(190, Math.max(96, labelText.trim().length * 9 + 24)), by + 28],
+      kind: "label",
+      action: "remove",
+      reason: "User-placed label with leader line",
+      leader: [[x < 360 ? bx + 110 : bx, by + 14], [x, y]],
+      tips: [[x, y]],
+      part_area: [[x - 28, y - 24], [x + 28, y - 24], [x + 28, y + 24], [x - 28, y + 24]],
+      confidence: 1.0,
+      status: "approved",
+    };
+    const items = [...state.figData.figure.items.filter((i) => i.id !== "u01"), newItem];
+    const fig = { ...state.figData.figure, items };
+    const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: fig }) });
+    state.figData = pkg;
+    state.figTargetId = id;
+    $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
+    $("#fig-alt-text").textContent = pkg.alt_text_draft;
+    const sel = $("#quiz-select");
+    sel.innerHTML = pkg.figure.items.filter((i) => i.action === "remove").map((i) => `<option value="${esc(i.text)}">${esc(i.text)}</option>`).join("");
+    $("#fig-item-rows").innerHTML = pkg.figure.items.map((item) => `
+      <tr>
+        <td><strong>${esc(item.text)}</strong></td>
+        <td>${esc(item.kind)}</td>
+        <td><span class="tag ${item.action === "remove" ? "tag--critical" : ""}">${esc(item.action)}</span></td>
+        <td>${esc(item.reason)}</td>
+        <td>${Math.round(item.confidence * 100)}%</td>
+        <td>
+          ${item.action === "remove"
+            ? `<button class="btn btn--small" data-figtest="label-off" data-id="${esc(item.id)}">Hide label</button>
+               <button class="btn btn--small" data-figtest="part-off" data-id="${esc(item.id)}">Hide part</button>`
+            : "Kept"}
+        </td>
+      </tr>
+    `).join("");
+    $$("[data-figtest]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.figVersion = btn.dataset.figtest;
+        state.figTargetId = btn.dataset.id;
+        syncVersionButtons();
+        renderHeartSVG();
+      });
+    });
+    renderHeartSVG();
+  });
+
+  $("#btn-fig-export-png").addEventListener("click", () => {
+    const svg = $("#heart-svg");
+    const xml = new XMLSerializer().serializeToString(svg);
+    const svgBlob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1440;
+      canvas.height = 960;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((pngBlob) => {
+        if (!pngBlob) return;
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(pngBlob);
+        a.download = `${state.figData ? state.figData.figure.figure.replace(/\.[^.]+$/, "") : "figure"}_${state.figVersion}.png`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }, "image/png");
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  });
+
+  $("#btn-fig-export-json").addEventListener("click", () => {
+    if (!state.figData) return;
+    const blob = new Blob([JSON.stringify(state.figData, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${state.figData.figure.figure.replace(/\.[^.]+$/, "")}_manifest.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  $("#book-load-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = $("#book-file").files[0];
+    const st = $("#book-load-status");
+    if (!f) { st.textContent = "Choose a PDF, EPUB, HTML, XML, MD, or TXT file first."; return; }
+    st.textContent = "Parsing document into Book Model…";
+    try {
+      const content_base64 = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ""));
+        r.onerror = () => reject(new Error("Read failed"));
+        r.readAsDataURL(f);
+      });
+      const res = await api("/api/book/load", { method: "POST", body: JSON.stringify({ filename: f.name, content_base64 }) });
+      state.activeBook = res.book;
+      $("#active-book-meta").textContent = `Active: ${res.book.title} (${res.book.blocks.length} blocks, hash ${res.book.fingerprint}, via ${res.extraction.method})`;
+      $("#source-chip").textContent = `${res.book.id}  [${res.book.fingerprint}]  locked`;
+      $("#btn-book-reset").hidden = false;
+      st.textContent = `Loaded '${res.book.title}' across QA, Conversion, Audio, and Ask-the-book.`;
+    } catch (err) {
+      st.textContent = err.message || "Could not load document.";
+    }
+  });
+  $("#btn-book-reset").addEventListener("click", () => {
+    state.activeBook = null;
+    $("#btn-book-reset").hidden = true;
+    $("#active-book-meta").textContent = "Default: Human Anatomy Ch. 9 (CC BY 4.0). Load any PDF, EPUB, HTML, XML, MD, or TXT to drive all six engines.";
+    $("#book-load-status").textContent = "Reset to demo book.";
+    loadOverview();
+  });
+  $("#audio-claim-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const script = $("#audio-claim-input").value.trim();
+    if (!script) return;
+    const body = { script };
+    if (state.activeBook) body.book = state.activeBook;
+    const res = await api("/api/audio/check-claims", { method: "POST", body: JSON.stringify(body) });
+    $("#audio-claim-result").textContent = res.unsupported === 0
+      ? `Verified: ${res.supported} supported, 0 unsupported claims.`
+      : `Flagged: ${res.unsupported} unsupported claim(s). Unsupported numbers: ${(res.unsupported_numbers || []).join(", ") || "none"}.`;
+  });
 
   $("#btn-conv-preflight").addEventListener("click", runPreflight);
   $("#btn-conv-run").addEventListener("click", runConvert);

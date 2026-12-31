@@ -345,6 +345,14 @@ p { margin: 0 0 var(--space-sm); }
   font-size: var(--text-xs);
   font-weight: 500;
 }
+.fig-export-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper-3);
+}
 
 .fig-side { display: grid; gap: var(--space-md); }
 .side-block, .box {
