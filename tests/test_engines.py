@@ -11,7 +11,7 @@ from engines.ask_engine import ask_book, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
 from engines.core import SAMPLE_BOOK, make_defect, parse_text_to_book_model
-from engines.courseware_engine import build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
+from engines.courseware_engine import build_qti21_zip_bytes, build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
 from engines.figure_engine import build_figure_package, classify_ocr_items
 from engines.qa_engine import run_planted_error_self_test
 
@@ -152,12 +152,16 @@ def test_courseware():
     assert e_course["extraction"]["method"] == "epub-zip-xhtml"
     assert e_course["extraction"]["char_count"] > 40
 
-    # Real downloadable SCORM .zip verification
+    # Real downloadable SCORM .zip & QTI 2.1 .zip verification
     zbytes = build_scorm_zip_bytes(p_course, "SCORM 1.2")
     with zipfile.ZipFile(io.BytesIO(zbytes)) as zf:
         names = set(zf.namelist())
         assert {"imsmanifest.xml", "index.html", "course.json"} <= names
-    print("Courseware engine PASS: prompt + HTML + EPUB creator, SCORM 1.2/2004 zip & robot verified")
+    qbytes = build_qti21_zip_bytes(p_course)
+    with zipfile.ZipFile(io.BytesIO(qbytes)) as zf:
+        qnames = set(zf.namelist())
+        assert "imsmanifest.xml" in qnames and "item_1.xml" in qnames
+    print("Courseware engine PASS: prompt + HTML + EPUB creator, SCORM 1.2/2004 + QTI 2.1 zip & robot verified")
 
 
 def test_audio():

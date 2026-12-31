@@ -546,6 +546,59 @@ def build_scorm_player_html(course: Dict[str, Any], standard: str = "SCORM 1.2")
 </html>"""
 
 
+def build_qti21_zip_bytes(course: Dict[str, Any]) -> bytes:
+    """Export the course quiz as an IMS QTI 2.1 XML assessment package (.zip) for Canvas/Moodle/Blackboard."""
+    cid = html.escape(str(course.get("id", "course")))
+    title = html.escape(str(course.get("title", "Assessment")))
+    quiz = course.get("quiz") or []
+
+    items_xml = []
+    manifest_refs = []
+    for idx, q in enumerate(quiz, start=1):
+        qid = f"item_{idx}"
+        opts = q.get("options") or []
+        ans = q.get("answer", "")
+        ans_id = "choice_1"
+        choices_xml = []
+        for c_idx, opt in enumerate(opts, start=1):
+            oid = f"choice_{c_idx}"
+            if opt == ans:
+                ans_id = oid
+            choices_xml.append(f'      <simpleChoice identifier="{oid}">{html.escape(str(opt))}</simpleChoice>')
+        item_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1" identifier="{qid}" title="{html.escape(title)} Q{idx}" adaptive="false" timeDependent="false">\n'
+            '  <responseDeclaration identifier="RESPONSE" cardinality="single" baseType="identifier">\n'
+            f'    <correctResponse><value>{ans_id}</value></correctResponse>\n'
+            '  </responseDeclaration>\n'
+            '  <itemBody>\n'
+            f'    <p>{html.escape(str(q.get("question", "")))}</p>\n'
+            '    <choiceInteraction responseIdentifier="RESPONSE" shuffle="false" maxChoices="1">\n'
+            + "\n".join(choices_xml) + "\n"
+            '    </choiceInteraction>\n'
+            '  </itemBody>\n'
+            '</assessmentItem>'
+        )
+        items_xml.append((f"{qid}.xml", item_xml))
+        manifest_refs.append(f'      <file href="{qid}.xml" />')
+
+    manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<manifest identifier="qti_{cid}" xmlns="http://www.imsglobal.org/xsd/imscp_v1p1">\n'
+        f'  <metadata><schema>IMS QTI</schema><schemaversion>2.1</schemaversion></metadata>\n'
+        f'  <resources><resource identifier="res_qti" type="imsqti_item_xmlv2p1">\n'
+        + "\n".join(manifest_refs) + "\n"
+        '  </resource></resources>\n'
+        '</manifest>'
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("imsmanifest.xml", manifest)
+        for fname, xml_str in items_xml:
+            zf.writestr(fname, xml_str)
+    return buf.getvalue()
+
+
 def build_scorm_zip_bytes(course: Dict[str, Any], standard: Optional[str] = None) -> bytes:
     """Package a generated course into a real LMS-uploadable SCORM .zip archive."""
     std = standard or course.get("standard") or "SCORM 1.2"

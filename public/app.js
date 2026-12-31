@@ -1213,6 +1213,24 @@
   });
   $("#cw-create-form").addEventListener("submit", buildCourse);
   $("#btn-cw-download").addEventListener("click", downloadScormZip);
+  $("#btn-cw-download-qti").addEventListener("click", async () => {
+    if (!state.generatedCourse) return;
+    const res = await fetch("/api/courseware/export-qti", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ course: state.generatedCourse }),
+    });
+    if (!res.ok) { $("#cw-create-status").textContent = "QTI 2.1 export failed."; return; }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${state.generatedCourse.id}_qti21.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
 
   $("#ask-form").addEventListener("submit", (e) => {
     e.preventDefault();

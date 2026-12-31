@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Dict, Optional
@@ -78,6 +79,7 @@ def chat_json(
         headers=headers,
         method="POST",
     )
+    t0 = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
@@ -86,6 +88,16 @@ def chat_json(
         raise RuntimeError(f"LLM API error ({err.code}): {detail}") from err
     except Exception as exc:
         raise RuntimeError(f"LLM request failed: {exc}") from exc
+    latency_ms = round((time.monotonic() - t0) * 1000)
+    usage = raw.get("usage") or {}
+    telemetry = {
+        "model": cfg["model"],
+        "base_url": cfg["base_url"],
+        "latency_ms": latency_ms,
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "completion_tokens": usage.get("completion_tokens"),
+        "total_tokens": usage.get("total_tokens"),
+    }
 
     choices = raw.get("choices") or []
     if not choices:
@@ -97,11 +109,11 @@ def chat_json(
     # Strip optional markdown code fences before parsing JSON
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.I | re.S).strip()
     try:
-        return {"model": cfg["model"], "base_url": cfg["base_url"], "data": json.loads(cleaned)}
+        return {"model": cfg["model"], "base_url": cfg["base_url"], "telemetry": telemetry, "data": json.loads(cleaned)}
     except json.JSONDecodeError:
         m = re.search(r"\{[\s\S]*\}", cleaned)
         if m:
-            return {"model": cfg["model"], "base_url": cfg["base_url"], "data": json.loads(m.group(0))}
+            return {"model": cfg["model"], "base_url": cfg["base_url"], "telemetry": telemetry, "data": json.loads(m.group(0))}
         raise RuntimeError("LLM response was not valid JSON.")
 
 
