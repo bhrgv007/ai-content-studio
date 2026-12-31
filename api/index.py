@@ -53,7 +53,15 @@ from engines.core import (
     make_activity,
     parse_text_to_book_model,
 )
-from engines.courseware_engine import build_qti21_zip_bytes, build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
+from engines.courseware_engine import (
+    build_qti21_zip_bytes,
+    build_scorm_zip_bytes,
+    build_simulator_zip_bytes,
+    create_course,
+    create_simulator_from_source,
+    get_courseware_overview,
+    run_courseware_robot,
+)
 from engines.figure_engine import build_figure_package, classify_ocr_items
 from engines.qa_engine import compare_books, run_planted_error_self_test
 
@@ -367,6 +375,34 @@ class handler(BaseHTTPRequestHandler):
                 )
                 _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "create_course", f"Created LMS-ready course '{course['title']}' ({course['standard']}, {len(course['modules'])} modules)."))
                 self._send_json(200, course)
+
+            elif path == "/api/courseware/simulator":
+                sim = create_simulator_from_source(
+                    filename=str(body.get("filename", "chapter.txt")),
+                    content_text=str(body.get("content_text", "")),
+                    content_base64=str(body.get("content_base64", "")),
+                    scenario_style=str(body.get("scenario_style", "auto")),
+                    standard=str(body.get("standard", "SCORM 1.2")),
+                    llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                )
+                _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "create_simulator", f"Converted '{sim['source']['filename']}' ({sim['source']['format']}) into branching simulator '{sim['title']}' ({len(sim['nodes'])} nodes)."))
+                self._send_json(200, sim)
+
+            elif path == "/api/courseware/export-simulator":
+                sim = body.get("simulator")
+                if not isinstance(sim, dict) or not sim.get("nodes"):
+                    self._send_json(400, {"error": "Valid simulator object with nodes is required."})
+                    return
+                std = str(body.get("standard", sim.get("standard", "SCORM 1.2")))
+                raw = build_simulator_zip_bytes(sim, std)
+                fname = f"{sim.get('id', 'simulator')}.zip"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(raw)
 
             elif path == "/api/courseware/export-qti":
                 course = body.get("course")

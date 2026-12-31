@@ -582,6 +582,56 @@
         <p class="quiz-feedback" id="cw-create-status" aria-live="polite"></p>
       </div>
 
+      <div class="box cw-creator">
+        <div class="cw-creator__head">
+          <div>
+            <h2>Courseware-to-Interactive Simulator Converter</h2>
+            <p class="mono-small">Upload a static PDF chapter or PPTX slide deck to generate micro-lessons, a branching scenario, and a SCORM/xAPI package.</p>
+          </div>
+          <span class="proof-badge">Target: 60-70% lower delivery cost</span>
+        </div>
+        <form id="sim-form" class="cw-form">
+          <div class="split-2">
+            <div>
+              <label class="field-label" for="sim-file">Upload PDF, PPTX, EPUB, HTML, MD, or TXT</label>
+              <input id="sim-file" class="input" type="file" accept=".pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt" />
+            </div>
+            <div>
+              <label class="field-label" for="sim-style">Scenario style</label>
+              <select id="sim-style" class="input">
+                <option value="auto">Auto (best fit for content)</option>
+                <option value="Simulated patient clinical case">Simulated patient case</option>
+                <option value="Business decision tree">Business decision tree</option>
+                <option value="Step-by-step troubleshooting scenario">Troubleshooting scenario</option>
+              </select>
+            </div>
+          </div>
+          <div class="cw-options">
+            <select id="sim-standard" class="input" aria-label="Simulator LMS standard">
+              <option value="SCORM 1.2">SCORM 1.2</option>
+              <option value="SCORM 2004">SCORM 2004</option>
+              <option value="xAPI">xAPI</option>
+            </select>
+            <button type="button" class="btn" id="btn-sim-use-book">Use active book</button>
+            <button type="submit" class="btn btn--primary" id="btn-sim-build">Convert to simulator</button>
+            <span class="mono-small" id="sim-status" aria-live="polite"></span>
+          </div>
+        </form>
+
+        <div id="sim-output" hidden>
+          <div class="section-head">
+            <h3 id="sim-title">Simulator</h3>
+            <div class="toolbar__actions">
+              <span class="mono-small" id="sim-meta"></span>
+              <button type="button" class="btn btn--small" id="btn-sim-restart">Restart</button>
+              <button type="button" class="btn btn--small btn--primary" id="btn-sim-download">Download SCORM/xAPI .zip</button>
+            </div>
+          </div>
+          <div id="sim-lessons"></div>
+          <div id="sim-stage" class="box" style="margin-top:var(--space-sm)"></div>
+        </div>
+      </div>
+
       <div id="cw-generated-panel" class="box cw-output" hidden>
         <div class="cw-creator__head">
           <div>

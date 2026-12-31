@@ -234,5 +234,45 @@ if __name__ == "__main__":
     qm = generate_quiz_me(SAMPLE_BOOK, count=2)
     assert len(qm) == 2 and "______" in qm[0]["prompt"]
 
+    # Courseware-to-Interactive Simulator Converter (.pptx extraction + branching SCORM/xAPI zip)
+    import base64, io, zipfile, unittest.mock as mock
+    from engines.core import extract_raw_text
+    from engines.courseware_engine import build_simulator_zip_bytes, create_simulator_from_source
+
+    pptx_buf = io.BytesIO()
+    with zipfile.ZipFile(pptx_buf, "w") as zf:
+        zf.writestr("ppt/slides/slide1.xml", "<p:sld><a:t>Triage Protocol</a:t><a:t>Check airway first.</a:t></p:sld>")
+        zf.writestr("ppt/slides/slide2.xml", "<p:sld><a:t>Administer oxygen if SpO2 is below 94%.</a:t></p:sld>")
+    pptx_b64 = base64.b64encode(pptx_buf.getvalue()).decode("ascii")
+    ex = extract_raw_text(filename="triage.pptx", content_base64=pptx_b64)
+    assert ex["extraction_method"] == "pptx-zip-slides" and "SpO2" in ex["text"]
+
+    fake_sim_llm = {
+        "model": "openai/gpt-4o-mini",
+        "base_url": "https://openrouter.ai/api/v1",
+        "telemetry": {"latency_ms": 120, "total_tokens": 300},
+        "data": {
+            "title": "Emergency Triage Simulator",
+            "scenario_premise": "You are the on-call nurse triaging a patient.",
+            "micro_lessons": [{"id": "ml1", "title": "Airway first", "duration_min": 3, "takeaway": "Assess airway before other steps."}],
+            "start_node_id": "n1",
+            "nodes": [
+                {"id": "n1", "prompt": "Patient arrives breathless. First step?", "is_terminal": False, "choices": [
+                    {"label": "Check airway and SpO2", "next_node_id": "n2", "score_delta": 100, "feedback": "Correct priority."},
+                    {"label": "Delay assessment", "next_node_id": "n2", "score_delta": 20, "feedback": "Unsafe delay."},
+                ]},
+                {"id": "n2", "prompt": "Case complete.", "is_terminal": True, "outcome": "mastery", "choices": []},
+            ],
+        },
+    }
+    with mock.patch("engines.courseware_engine.chat_json", return_value=fake_sim_llm):
+        sim = create_simulator_from_source(filename="triage.pptx", content_base64=pptx_b64, standard="SCORM 2004", llm_config={"api_key": "test"})
+    assert sim["source"]["format"] == "PPTX" and len(sim["nodes"]) == 2
+    sz = build_simulator_zip_bytes(sim, "xAPI")
+    with zipfile.ZipFile(io.BytesIO(sz)) as zf:
+        assert {"imsmanifest.xml", "index.html", "simulator.json", "xapi-statement-sample.json"} <= set(zf.namelist())
+        assert "Emergency Triage Simulator" in zf.read("index.html").decode("utf-8")
+
+    print("SIMULATOR CONVERTER PASS (PPTX zip extraction + LLM branching tree + SCORM/xAPI zip)")
     print("ADVANCED CORE CHECKS PASSED (QA align/rules, Conversion fidelity/CSV, xAPI, Audio timings, Ask Quiz-Me)")
     print("ALL ENGINE TESTS PASSED")

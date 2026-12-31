@@ -11,7 +11,7 @@ import zipfile
 import zlib
 from typing import Any, Dict, List, Optional
 
-from .core import now_iso, sha256_text
+from .core import extract_raw_text, now_iso, sha256_text
 from .llm_adapter import chat_json
 
 DEMO_COURSES: List[Dict[str, Any]] = [
@@ -131,42 +131,12 @@ def extract_source_text(
     content_text: str = "",
     content_base64: str = "",
 ) -> Dict[str, Any]:
-    """Extract clean readable text from TXT, MD, HTML, XML, EPUB, or PDF."""
-    ext = (filename.rsplit(".", 1)[-1] if "." in filename else "txt").lower()
-    raw_bytes = b""
-    if content_base64:
-        try:
-            if "," in content_base64 and content_base64.startswith("data:"):
-                content_base64 = content_base64.split(",", 1)[1]
-            raw_bytes = base64.b64decode(content_base64)
-        except Exception:
-            raw_bytes = b""
-
-    extracted = ""
-    method = "plain-text"
-
-    if ext == "epub" and raw_bytes:
-        extracted = _extract_text_from_epub_bytes(raw_bytes)
-        method = "epub-zip-xhtml"
-    elif ext == "pdf" and raw_bytes:
-        extracted = _extract_text_from_pdf_bytes(raw_bytes)
-        method = "pdf-flatedecode-text"
-    elif ext in ("html", "htm", "xml"):
-        raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else content_text
-        extracted = _strip_markup(raw)
-        method = f"{ext}-markup-strip"
-    else:
-        extracted = content_text or (raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else "")
-        method = f"{ext}-direct"
-
-    extracted = extracted.strip()
-    return {
-        "filename": filename,
-        "format": ext.upper(),
-        "extraction_method": method,
-        "char_count": len(extracted),
-        "text": extracted,
-    }
+    """Extract clean readable text from TXT, MD, HTML, XML, EPUB, PPTX, or PDF."""
+    return extract_raw_text(
+        filename=filename,
+        content_text=content_text,
+        content_base64=content_base64,
+    )
 
 
 def _build_quiz_from_sentences(sentences: List[str], topic: str, count: int = 3) -> List[Dict[str, Any]]:
@@ -544,6 +514,191 @@ def build_scorm_player_html(course: Dict[str, Any], standard: str = "SCORM 1.2")
   </script>
 </body>
 </html>"""
+
+
+def create_simulator_from_source(
+    *,
+    filename: str = "chapter.txt",
+    content_text: str = "",
+    content_base64: str = "",
+    scenario_style: str = "auto",
+    standard: str = "SCORM 1.2",
+    llm_config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Convert any uploaded PDF, PPTX slide deck, EPUB, HTML, XML, MD, or TXT
+    into modular micro-lessons + a playable interactive branching scenario decision tree
+    using the configured OpenRouter / OpenAI-compatible LLM (zero hardcoded scenarios).
+    """
+    ext_meta = extract_source_text(
+        filename=filename,
+        content_text=content_text,
+        content_base64=content_base64,
+    )
+    source_text = ext_meta["text"]
+    if not source_text:
+        raise ValueError(
+            f"No extractable text found in {filename}. Upload a text-based PDF, PPTX, EPUB, HTML, MD, or TXT, or paste text."
+        )
+
+    excerpt = source_text[:6000]
+    style_hint = f"Style: {scenario_style}." if scenario_style and scenario_style != "auto" else "Choose the most fitting real-world scenario (e.g., patient case, clinical decision, business case, or troubleshooting tree)."
+
+    sys_prompt = (
+        "You are an expert instructional designer converting static textbook chapters or PowerPoint slide decks "
+        "into an interactive branching simulator ready for SCORM/xAPI LMS delivery.\n"
+        f"{style_hint}\n"
+        "Use ONLY concepts grounded in the provided source text. Respond strictly with valid JSON matching this schema:\n"
+        "{\n"
+        '  "title": "Simulator title",\n'
+        '  "scenario_premise": "One sentence setting the learner role and stakes",\n'
+        '  "micro_lessons": [\n'
+        '    {"id": "ml1", "title": "Short title", "duration_min": 3, "takeaway": "Concise key concept", "source_cue": "Short quote or term from source"}\n'
+        "  ],\n"
+        '  "start_node_id": "n1",\n'
+        '  "nodes": [\n'
+        "    {\n"
+        '      "id": "n1",\n'
+        '      "prompt": "Realistic decision prompt for the learner",\n'
+        '      "is_terminal": false,\n'
+        '      "choices": [\n'
+        '        {"label": "Choice A", "next_node_id": "n2", "score_delta": 50, "feedback": "Specific coaching feedback"},\n'
+        '        {"label": "Choice B", "next_node_id": "n3", "score_delta": 10, "feedback": "Why this is suboptimal"}\n'
+        "      ]\n"
+        "    },\n"
+        '    {"id": "n2", "prompt": "Outcome summary", "is_terminal": true, "outcome": "mastery", "choices": []}\n'
+        "  ]\n"
+        "}\n"
+        "Include 3-5 micro_lessons and at least 4 nodes forming a genuine branching tree ending in terminal outcome nodes."
+    )
+
+    llm_res = chat_json(system_prompt=sys_prompt, user_prompt=excerpt, user_cfg=llm_config, timeout=50)
+    data = llm_res["data"]
+    nodes = data.get("nodes") or []
+    if not nodes:
+        raise RuntimeError("LLM returned no branching scenario nodes.")
+
+    title = str(data.get("title") or filename.rsplit(".", 1)[0].replace("-", " ").title()).strip()
+    sim_id = f"sim-{_slug(title)}-{sha256_text(source_text)[:6]}"
+    sim: Dict[str, Any] = {
+        "id": sim_id,
+        "title": title,
+        "scenario_premise": str(data.get("scenario_premise") or "").strip(),
+        "source": {
+            "filename": ext_meta["filename"],
+            "format": ext_meta["format"],
+            "extraction_method": ext_meta["extraction_method"],
+            "char_count": ext_meta["char_count"],
+            "fingerprint": sha256_text(source_text),
+        },
+        "model": llm_res["model"],
+        "telemetry": llm_res.get("telemetry"),
+        "standard": standard,
+        "micro_lessons": data.get("micro_lessons") or [],
+        "start_node_id": str(data.get("start_node_id") or nodes[0].get("id", "n1")),
+        "nodes": nodes,
+        "created_at": now_iso(),
+    }
+    sim["manifest_xml"] = build_ims_manifest({"id": sim_id, "title": title}, standard if standard != "xAPI" else "SCORM 2004")
+    return sim
+
+
+def build_simulator_player_html(sim: Dict[str, Any], standard: str = "SCORM 1.2") -> str:
+    """Build a self-contained interactive branching simulator HTML5 player with SCORM/xAPI reporting."""
+    sim_json = json.dumps(sim, ensure_ascii=False).replace("</", "<\\/")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{html.escape(sim.get('title', 'Branching Simulator'))}</title>
+  <style>
+    body {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0; background: #f2f4f7; color: #1b2230; line-height: 1.5; }}
+    .wrap {{ max-width: 820px; margin: 0 auto; padding: 24px; }}
+    .card {{ background: #fff; border: 2px solid #1b2230; padding: 20px; margin-bottom: 16px; }}
+    .btn {{ display: block; width: 100%; text-align: left; background: #fff; color: #1b2230; border: 2px solid #1b2230; padding: 12px 14px; margin: 8px 0; font: 700 14px/1.3 inherit; cursor: pointer; }}
+    .btn:hover {{ background: #335cff; color: #fff; border-color: #335cff; }}
+    .btn-primary {{ display: inline-block; width: auto; background: #335cff; color: #fff; border-color: #335cff; }}
+    .meta {{ font-size: 12px; color: #4f586b; }}
+    .fb {{ background: #1b2230; color: #f5c242; padding: 12px; margin-top: 12px; }}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="card">
+      <h1>{html.escape(sim.get('title', 'Branching Simulator'))}</h1>
+      <p>{html.escape(sim.get('scenario_premise', ''))}</p>
+      <p class="meta">Standard: {html.escape(standard)} | Score: <strong id="score">0</strong> | Steps: <strong id="steps">0</strong></p>
+    </header>
+    <section class="card" id="lessons"><h2>Micro-lessons</h2><div id="lesson-list"></div></section>
+    <section class="card" id="stage"></section>
+  </main>
+  <script>
+    const SIM = {sim_json};
+    const STD = {json.dumps(standard)};
+    const nodeMap = {{}};
+    SIM.nodes.forEach(n => nodeMap[n.id] = n);
+    let score = 0, steps = 0, curId = SIM.start_node_id;
+    document.getElementById("lesson-list").innerHTML = (SIM.micro_lessons || []).map(l =>
+      "<div style='border-top:1px solid #cbd2df;padding:8px 0'><strong>" + l.title + "</strong> (" + (l.duration_min || 3) + " min)<br/>" + l.takeaway + "</div>"
+    ).join("");
+    function commitLMS(finalScore, status) {{
+      const a12 = window.API || (window.parent && window.parent.API);
+      const a2k = window.API_1484_11 || (window.parent && window.parent.API_1484_11);
+      if (STD === "SCORM 1.2" && a12) {{
+        a12.LMSInitialize(""); a12.LMSSetValue("cmi.core.score.raw", String(Math.min(100, finalScore)));
+        a12.LMSSetValue("cmi.core.lesson_status", status); a12.LMSCommit("");
+      }} else if (a2k) {{
+        a2k.Initialize(""); a2k.SetValue("cmi.score.scaled", String(Math.min(1, finalScore / 100)));
+        a2k.SetValue("cmi.completion_status", "completed"); a2k.SetValue("cmi.success_status", status); a2k.Commit("");
+      }}
+    }}
+    function renderNode(id, feedback) {{
+      const n = nodeMap[id];
+      const stage = document.getElementById("stage");
+      document.getElementById("score").textContent = score;
+      document.getElementById("steps").textContent = steps;
+      if (!n) {{ stage.innerHTML = "<p>Scenario node not found.</p>"; return; }}
+      const fbHtml = feedback ? "<div class='fb'>" + feedback + "</div>" : "";
+      if (n.is_terminal || !(n.choices || []).length) {{
+        const status = score >= 60 ? "passed" : "completed";
+        commitLMS(Math.max(0, Math.min(100, score)), status);
+        stage.innerHTML = "<h2>Outcome: " + (n.outcome || status) + "</h2><p>" + n.prompt + "</p>" + fbHtml +
+          "<p class='meta'>Reported to LMS via " + STD + ".</p><button class='btn btn-primary' onclick='restart()'>Restart scenario</button>";
+        return;
+      }}
+      stage.innerHTML = "<h2>Decision point</h2><p>" + n.prompt + "</p>" +
+        n.choices.map((c, i) => "<button class='btn' data-i='" + i + "'>" + c.label + "</button>").join("") + fbHtml;
+      stage.querySelectorAll("button[data-i]").forEach(btn => {{
+        btn.addEventListener("click", () => {{
+          const c = n.choices[Number(btn.dataset.i)];
+          score += Number(c.score_delta || 0);
+          steps += 1;
+          renderNode(c.next_node_id, c.feedback || "");
+        }});
+      }});
+    }}
+    function restart() {{ score = 0; steps = 0; renderNode(SIM.start_node_id, ""); }}
+    restart();
+  </script>
+</body>
+</html>"""
+
+
+def build_simulator_zip_bytes(sim: Dict[str, Any], standard: Optional[str] = None) -> bytes:
+    """Package a branching simulator into a real SCORM/xAPI LMS-ready .zip archive."""
+    std = standard or sim.get("standard") or "SCORM 1.2"
+    manifest = build_ims_manifest({"id": sim.get("id", "sim"), "title": sim.get("title", "Simulator")}, std if std != "xAPI" else "SCORM 2004")
+    player_html = build_simulator_player_html(sim, std)
+    xapi_sample = build_xapi_statement(str(sim.get("id", "sim")), 100, "passed")
+    clean_sim = {k: v for k, v in sim.items() if k != "manifest_xml"}
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("imsmanifest.xml", manifest)
+        zf.writestr("index.html", player_html)
+        zf.writestr("simulator.json", json.dumps(clean_sim, ensure_ascii=False, indent=2))
+        zf.writestr("xapi-statement-sample.json", json.dumps(xapi_sample, indent=2))
+    return buf.getvalue()
 
 
 def build_qti21_zip_bytes(course: Dict[str, Any]) -> bytes:

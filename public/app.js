@@ -17,6 +17,9 @@
     generatedCourse: null,
     lastConverted: null,
     lastQaReport: null,
+    simulator: null,
+    simScore: 0,
+    simSteps: 0,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -1249,6 +1252,114 @@
     });
   });
   $("#cw-create-form").addEventListener("submit", buildCourse);
+  function renderSimNode(nodeId, feedback) {
+    const sim = state.simulator;
+    if (!sim) return;
+    const node = (sim.nodes || []).find((n) => n.id === nodeId);
+    const stage = $("#sim-stage");
+    $("#sim-meta").textContent = `${sim.standard}  Score: ${state.simScore}  Steps: ${state.simSteps}  Model: ${sim.model || "llm"}`;
+    if (!node) {
+      stage.innerHTML = "<p>Scenario node not found.</p>";
+      return;
+    }
+    const fbHtml = feedback ? `<p class="ink-banner" style="margin-top:var(--space-xs);margin-bottom:0">${esc(feedback)}</p>` : "";
+    if (node.is_terminal || !(node.choices || []).length) {
+      const outcome = node.outcome || (state.simScore >= 60 ? "passed" : "completed");
+      stage.innerHTML = `<p><span class="tag tag--ok">Outcome: ${esc(outcome)}</span></p><p><strong>${esc(node.prompt)}</strong></p>${fbHtml}`;
+      return;
+    }
+    stage.innerHTML = `<p><strong>Decision point:</strong> ${esc(node.prompt)}</p>` +
+      node.choices.map((c, i) => `<button type="button" class="btn" style="display:flex;width:100%;justify-content:flex-start;margin-top:var(--space-xs)" data-sim-choice="${i}">${esc(c.label)}</button>`).join("") +
+      fbHtml;
+    $$("[data-sim-choice]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const c = node.choices[Number(btn.dataset.simChoice)];
+        state.simScore += Number(c.score_delta || 0);
+        state.simSteps += 1;
+        renderSimNode(c.next_node_id, c.feedback || "");
+      });
+    });
+  }
+
+  function showSimulator(sim) {
+    state.simulator = sim;
+    state.simScore = 0;
+    state.simSteps = 0;
+    $("#sim-output").hidden = false;
+    $("#sim-title").textContent = sim.title;
+    $("#sim-lessons").innerHTML = (sim.micro_lessons || []).map((l) => `
+      <div class="cw-mod"><strong>${esc(l.title)}</strong> (${esc(l.duration_min || 3)} min)<p>${esc(l.takeaway)}</p></div>
+    `).join("");
+    renderSimNode(sim.start_node_id, "");
+  }
+
+  $("#sim-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const status = $("#sim-status");
+    const fileInput = $("#sim-file");
+    const payload = {
+      scenario_style: $("#sim-style").value,
+      standard: $("#sim-standard").value,
+      llm_config: getLlmConfig(),
+    };
+    if (fileInput.files && fileInput.files[0]) {
+      const f = fileInput.files[0];
+      payload.filename = f.name;
+      payload.content_base64 = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ""));
+        r.onerror = () => reject(new Error("File read failed"));
+        r.readAsDataURL(f);
+      });
+    } else if (state.activeBook) {
+      payload.filename = state.activeBook.chapter || "active-book.txt";
+      payload.content_text = state.activeBook.blocks.map((b) => b.text).join("\n\n");
+    } else {
+      status.textContent = "Upload a PDF, PPTX, EPUB, HTML, MD, or TXT file, or click Use active book.";
+      return;
+    }
+    status.textContent = "Generating micro-lessons and branching scenario via LLM…";
+    try {
+      const sim = await api("/api/courseware/simulator", { method: "POST", body: JSON.stringify(payload) });
+      showSimulator(sim);
+      status.textContent = `Ready: ${sim.micro_lessons.length} micro-lessons, ${sim.nodes.length} scenario nodes.`;
+      loadOverview();
+    } catch (err) {
+      status.textContent = err.message || "Simulator conversion failed.";
+    }
+  });
+
+  $("#btn-sim-use-book").addEventListener("click", () => {
+    $("#sim-file").value = "";
+    $("#sim-status").textContent = state.activeBook
+      ? `Will convert '${state.activeBook.title}'. Click Convert to simulator.`
+      : "No custom book loaded. Upload a PDF/PPTX or load a book on Overview first.";
+  });
+  $("#btn-sim-restart").addEventListener("click", () => {
+    if (!state.simulator) return;
+    state.simScore = 0;
+    state.simSteps = 0;
+    renderSimNode(state.simulator.start_node_id, "");
+  });
+  $("#btn-sim-download").addEventListener("click", async () => {
+    if (!state.simulator) return;
+    const res = await fetch("/api/courseware/export-simulator", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ simulator: state.simulator, standard: $("#sim-standard").value }),
+    });
+    if (!res.ok) { $("#sim-status").textContent = "Simulator zip export failed."; return; }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${state.simulator.id}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
   $("#btn-cw-download").addEventListener("click", downloadScormZip);
   $("#btn-cw-download-qti").addEventListener("click", async () => {
     if (!state.generatedCourse) return;

@@ -161,13 +161,31 @@ def extract_text_from_pdf_bytes(data: bytes) -> str:
     return " ".join(" ".join(texts).split())
 
 
+def extract_text_from_pptx_bytes(data: bytes) -> str:
+    """Extract ordered slide text from a .pptx deck (pure Python zip + XML <a:t> runs)."""
+    slides: List[str] = []
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        slide_names = [n for n in zf.namelist() if re.match(r"^ppt/slides/slide\d+\.xml$", n)]
+        slide_names.sort(key=lambda n: int(re.findall(r"slide(\d+)\.xml", n)[0]))
+        for idx, name in enumerate(slide_names, start=1):
+            try:
+                raw = zf.read(name).decode("utf-8", errors="ignore")
+                runs = [html.unescape(m).strip() for m in re.findall(r"<a:t[^>]*>([\s\S]*?)</a:t>", raw)]
+                runs = [r for r in runs if r]
+                if runs:
+                    slides.append(f"Slide {idx}: " + " ".join(runs))
+            except Exception:
+                continue
+    return "\n\n".join(slides)
+
+
 def extract_raw_text(
     *,
     filename: str = "document.txt",
     content_text: str = "",
     content_base64: str = "",
 ) -> Dict[str, Any]:
-    """Extract readable text from TXT, MD, HTML, XML, EPUB, or PDF."""
+    """Extract readable text from TXT, MD, HTML, XML, EPUB, PPTX, or PDF."""
     ext = (filename.rsplit(".", 1)[-1] if "." in filename else "txt").lower()
     raw_bytes = b""
     if content_base64:
@@ -180,6 +198,9 @@ def extract_raw_text(
     if ext == "epub" and raw_bytes:
         text = extract_text_from_epub_bytes(raw_bytes)
         method = "epub-zip-xhtml"
+    elif ext == "pptx" and raw_bytes:
+        text = extract_text_from_pptx_bytes(raw_bytes)
+        method = "pptx-zip-slides"
     elif ext == "pdf" and raw_bytes:
         text = extract_text_from_pdf_bytes(raw_bytes)
         method = "pdf-flatedecode-text"
