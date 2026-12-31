@@ -4,6 +4,7 @@ Routes:
   GET  /api/health
   GET  /api/overview
   GET  /api/mcp/tools
+  GET  /api/openapi.json
   GET  /api/delivery/package
   POST /api/llm/test
   POST /api/book/load
@@ -244,6 +245,49 @@ class handler(BaseHTTPRequestHandler):
                             {"name": "audio_check_claims", "endpoint": "POST /api/audio/check-claims", "engine": "audio", "description": "Verify narration numeric facts and grounding against locked source."},
                             {"name": "ask_book", "endpoint": "POST /api/ask", "engine": "ask", "description": "Answer questions with exact block/page citations or honest refusal."},
                         ],
+                    },
+                )
+            elif path == "/api/openapi.json":
+                self._send_json(
+                    200,
+                    {
+                        "openapi": "3.1.0",
+                        "info": {"title": "AI Content Studio API", "version": "1.0.0"},
+                        "servers": [{"url": "https://ai-content-studio-two-woad.vercel.app"}],
+                        "paths": {
+                            "/api/health": {"get": {"summary": "Service health check"}},
+                            "/api/overview": {"get": {"summary": "Studio overview and activity log"}},
+                            "/api/mcp/tools": {"get": {"summary": "MCP tool manifest for KAI/agents"}},
+                            "/api/delivery/package": {"get": {"summary": "Governance report and measured telemetry"}},
+                            "/api/book/load": {"post": {"summary": "Parse any of 13 formats into Book Model"}},
+                            "/api/qa/selftest": {"get": {"summary": "Run 20-error planted QA benchmark"}},
+                            "/api/qa/compare": {"post": {"summary": "Compare source vs output with word diff"}},
+                            "/api/qa/web-audit": {"post": {"summary": "13-check web/HTML content QA audit"}},
+                            "/api/figures": {"get": {"summary": "Load built-in CC BY 4.0 figure package"}},
+                            "/api/figures/classify": {"post": {"summary": "Classify OCR boxes with heuristic classifier"}},
+                            "/api/figures/custom": {"post": {"summary": "Build 2+2N manifest for custom figure"}},
+                            "/api/conversion/preflight": {"post": {"summary": "Pre-flight conversion hazard report"}},
+                            "/api/conversion/run": {"post": {"summary": "Convert active book to target text format"}},
+                            "/api/conversion/export-file": {"post": {"summary": "Export binary file (13 formats)"}},
+                            "/api/conversion/epub-fix": {"post": {"summary": "Repair 5 common EPUB/XHTML defects"}},
+                            "/api/conversion/jats": {"post": {"summary": "Tag manuscript into JATS 1.3 XML"}},
+                            "/api/courseware/create": {"post": {"summary": "Create LMS-ready course (LLM or file)"}},
+                            "/api/courseware/export-scorm": {"post": {"summary": "Export SCORM 1.2/2004 zip"}},
+                            "/api/courseware/export-qti": {"post": {"summary": "Export IMS QTI 2.1 quiz zip"}},
+                            "/api/courseware/simulator": {"post": {"summary": "Convert file to branching simulator"}},
+                            "/api/courseware/export-simulator": {"post": {"summary": "Export simulator SCORM/xAPI zip"}},
+                            "/api/courseware/robot": {"post": {"summary": "Run automated LMS scoring robot"}},
+                            "/api/audio": {"get": {"summary": "Get 6-track audio overview"}, "post": {"summary": "Build audio tracks for active book"}},
+                            "/api/audio/check-claims": {"post": {"summary": "Check script numbers against source"}},
+                            "/api/audio/explain": {"post": {"summary": "Generate LLM explanation track"}},
+                            "/api/ask": {"post": {"summary": "IDF-weighted cited Q&A with refusal"}},
+                            "/api/ask/quiz-me": {"get": {"summary": "Generate Quiz-Me active-recall prompts"}},
+                            "/api/canon/build": {"post": {"summary": "Build Canon Knowledge Graph"}},
+                            "/api/canon/check": {"post": {"summary": "Check draft continuity contradictions"}},
+                            "/api/comic/translate": {"post": {"summary": "Translate comic bubbles with char limit"}},
+                            "/api/narrator/analyze": {"post": {"summary": "Extract voice sheet & IPA pronunciations"}},
+                            "/api/regulatory/analyze": {"post": {"summary": "Identify impacted clauses & draft redlines"}},
+                        },
                     },
                 )
             elif path == "/api/delivery/package":
@@ -587,6 +631,7 @@ class handler(BaseHTTPRequestHandler):
                 script = str(llm_res["data"].get("script") or "").strip()
                 claims = check_claims_against_source(script, src_text)
                 _ACTIVITY_LOG.insert(0, make_activity("audio-engine", "audio", "llm_explain", f"Generated {lang} explanation via {llm_res['model']} ({claims['unsupported']} unsupported claims)."))
+                record_llm_telemetry("audio", llm_res.get("telemetry"))
                 self._send_json(200, {"language": lang, "model": llm_res["model"], "script": script, "claim_check": claims})
 
             elif path == "/api/narrator/analyze":
@@ -613,6 +658,7 @@ class handler(BaseHTTPRequestHandler):
                 )
                 data = llm_res["data"]
                 _ACTIVITY_LOG.insert(0, make_activity("narrator-engine", "narrator", "voice_sheet", f"Analyzed '{fname}': {len(data.get('characters') or [])} characters, {len(data.get('pronunciations') or [])} terms."))
+                record_llm_telemetry("narrator", llm_res.get("telemetry"))
                 self._send_json(200, {"source": {"filename": fname, "format": ex["format"]}, "model": llm_res["model"], "characters": data.get("characters") or [], "pronunciations": data.get("pronunciations") or []})
 
             elif path == "/api/regulatory/analyze":
@@ -663,6 +709,7 @@ class handler(BaseHTTPRequestHandler):
                 )
                 impacts = llm_res["data"].get("impacts") or []
                 _ACTIVITY_LOG.insert(0, make_activity("regulatory-engine", "regulatory", "impact_analysis", f"Scanned {len(blocks)} chapters against amendment: {len(impacts)} impacted clause(s)."))
+                record_llm_telemetry("regulatory", llm_res.get("telemetry"))
                 self._send_json(200, {"chapters_scanned": len(blocks), "candidates_reviewed": len(ranked), "model": llm_res["model"], "impacts": impacts})
 
             elif path == "/api/comic/translate":
@@ -692,6 +739,7 @@ class handler(BaseHTTPRequestHandler):
                     timeout=35,
                 )
                 _ACTIVITY_LOG.insert(0, make_activity("comic-engine", "comic", "translate", f"Translated {len(compact)} bubble(s) to {target_lang}."))
+                record_llm_telemetry("comic", llm_res.get("telemetry"))
                 self._send_json(200, {"target_language": target_lang, "model": llm_res["model"], "translations": llm_res["data"].get("translations") or []})
 
             elif path == "/api/canon/build":

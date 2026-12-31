@@ -84,9 +84,16 @@
           <p class="mono-small">Security hardened: SSRF host allowlist, 4 MB body guard, security headers, origin-scoped CORS.</p>
         </div>
         <div class="toolbar__actions">
+          <a class="btn btn--small" href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI 3.1</a>
           <button type="button" class="btn btn--small" id="btn-mcp">View MCP tools</button>
           <button type="button" class="btn btn--small btn--primary" id="btn-delivery">Download delivery report</button>
         </div>
+      </div>
+      <div class="stat-strip" id="tel-strip" style="margin-top:var(--space-sm);margin-bottom:0">
+        <div class="stat-cell"><span class="stat-label">LLM calls (instance)</span><strong class="stat-val" id="tel-calls">0</strong></div>
+        <div class="stat-cell"><span class="stat-label">Total tokens</span><strong class="stat-val" id="tel-tokens">0</strong></div>
+        <div class="stat-cell"><span class="stat-label">Avg latency</span><strong class="stat-val" id="tel-lat">0 ms</strong></div>
+        <div class="stat-cell"><span class="stat-label">Formats supported</span><strong class="stat-val">13</strong></div>
       </div>
       <div id="mcp-out" hidden></div>
     </div>
@@ -152,6 +159,11 @@
       try {
         const d = await CS.api("/api/overview");
         $("#activity-rows").innerHTML = (d.activity || []).map((a) => `<tr><td>${CS.esc(a.ts.slice(11, 19))}</td><td>${CS.esc(a.actor)}</td><td>${CS.esc(a.engine)}</td><td><span class="tag">${CS.esc(a.action)}</span></td><td>${CS.esc(a.detail)}</td></tr>`).join("");
+        const pkg = await CS.api("/api/delivery/package");
+        const t = pkg.measured_telemetry || {};
+        $("#tel-calls").textContent = String(t.llm_calls || 0);
+        $("#tel-tokens").textContent = String(t.total_tokens || 0);
+        $("#tel-lat").textContent = `${t.avg_latency_ms || 0} ms`;
       } catch {
         $("#activity-rows").innerHTML = '<tr><td colspan="5">Unable to load activity log.</td></tr>';
       }
