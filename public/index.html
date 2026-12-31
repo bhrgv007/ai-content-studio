@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Content Studio: Six Publishing Engines</title>
+  <meta name="description" content="Six publishing engines sharing one locked book model, defect proof format, and human approval trail." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to workspace</a>
+
+  <header class="topbar">
+    <div class="topbar__inner">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true">CS</span>
+        <span class="brand__name">AI Content Studio</span>
+      </div>
+      <div class="source-chip" id="source-chip">
+        <span>Loading source lock</span>
+      </div>
+    </div>
+  </header>
+
+  <nav class="enginenav" aria-label="Publishing engines">
+    <div class="enginenav__inner" role="tablist" id="tab-list">
+      <button role="tab" aria-selected="true" data-tab="overview" class="tab is-selected">Overview</button>
+      <button role="tab" aria-selected="false" data-tab="qa" class="tab">1 QA</button>
+      <button role="tab" aria-selected="false" data-tab="figure" class="tab">2 Figure</button>
+      <button role="tab" aria-selected="false" data-tab="conversion" class="tab">3 Conversion</button>
+      <button role="tab" aria-selected="false" data-tab="courseware" class="tab">4 Courseware</button>
+      <button role="tab" aria-selected="false" data-tab="audio" class="tab">5 Audio</button>
+      <button role="tab" aria-selected="false" data-tab="ask" class="tab">6 Ask-the-book</button>
+    </div>
+  </nav>
+
+  <main id="main" class="shell">
+    <noscript>
+      <section class="panel">
+        <h1>AI Content Studio</h1>
+        <p>JavaScript is required to run the interactive engine controls. The Python API is available at /api/overview.</p>
+      </section>
+    </noscript>
+
+    <!-- OVERVIEW -->
+    <section id="view-overview" class="view is-active" role="tabpanel" aria-label="Overview">
+      <div class="plate-hero">
+        <div class="plate-hero__copy">
+          <h1>One approved book in. Six engines out, with proof.</h1>
+          <p class="lead">Every engine shares one locked book model, one defect format with evidence, and one human approval trail.</p>
+        </div>
+        <div class="plate-hero__figure">
+          <span class="plate-label">Book health</span>
+          <strong class="big-figure" id="ov-health">--</strong>
+          <span class="plate-sub" id="ov-health-sub">measuring draft</span>
+        </div>
+      </div>
+
+      <div class="stat-strip" id="ov-stats">
+        <div class="stat-cell">
+          <span class="stat-label">Source blocks</span>
+          <strong class="stat-val" id="ov-blocks">--</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Cleared by fingerprint</span>
+          <strong class="stat-val" id="ov-cleared">--</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Open defects</span>
+          <strong class="stat-val" id="ov-open">--</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Resolved memory</span>
+          <strong class="stat-val" id="ov-resolved">--</strong>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <h2>Engine board</h2>
+        <span class="hint">Select any row to open its workbench</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Engine</th>
+              <th>Role</th>
+              <th>Proof rule</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1 QA</strong></td>
+              <td>Compare source with output, resolve with memory</td>
+              <td>20-error self-test, evidence required</td>
+              <td><button class="btn btn--small" data-jump="qa">Open QA</button></td>
+            </tr>
+            <tr>
+              <td><strong>2 Figure</strong></td>
+              <td>Layered labels, 2+2N versions, hotspot quiz</td>
+              <td>0 pixels changed outside mask</td>
+              <td><button class="btn btn--small" data-jump="figure">Open Figure</button></td>
+            </tr>
+            <tr>
+              <td><strong>3 Conversion</strong></td>
+              <td>Pre-flight, book model writers, EPUB repair</td>
+              <td>Book text SHA-256 unchanged</td>
+              <td><button class="btn btn--small" data-jump="conversion">Open Conversion</button></td>
+            </tr>
+            <tr>
+              <td><strong>4 Courseware</strong></td>
+              <td>Flash rescue levels, SCORM tracking bridge</td>
+              <td>Robot plays every quiz path</td>
+              <td><button class="btn btn--small" data-jump="courseware">Open Courseware</button></td>
+            </tr>
+            <tr>
+              <td><strong>5 Audio</strong></td>
+              <td>6 tracks in 5 languages with glossary</td>
+              <td>Claims checked against source</td>
+              <td><button class="btn btn--small" data-jump="audio">Open Audio</button></td>
+            </tr>
+            <tr>
+              <td><strong>6 Ask-the-book</strong></td>
+              <td>Cited Q&amp;A and publisher insight log</td>
+              <td>Refuses unsupported questions</td>
+              <td><button class="btn btn--small" data-jump="ask">Open Ask</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="section-head">
+        <h2>Shared activity log</h2>
+        <span class="hint">Who, when, engine, action</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Actor</th>
+              <th>Engine</th>
+              <th>Action</th>
+              <th>Detail</th>
+            </tr>
+          </thead>
+          <tbody id="activity-rows">
+            <tr><td colspan="5">Loading activity log…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ENGINE 1: QA -->
+    <section id="view-qa" class="view" role="tabpanel" aria-label="QA engine" hidden>
+      <div class="toolbar">
+        <div>
+          <h1>QA Engine</h1>
+          <p class="sub">Cheap-first comparison funnel with resolve memory and planted-error self-test.</p>
+        </div>
+        <div class="toolbar__actions">
+          <button class="btn" id="btn-qa-draft">Compare draft v1</button>
+          <button class="btn" id="btn-qa-clean">Compare clean copy</button>
+          <button class="btn btn--primary" id="btn-qa-selftest">Run 20-error self-test</button>
+        </div>
+      </div>
+
+      <div id="qa-selftest-banner" class="ink-banner" hidden>
+        <div class="ink-banner__num" id="qa-st-score">--</div>
+        <div>
+          <strong id="qa-st-title">Planted-error benchmark</strong>
+          <p id="qa-st-desc">Target: at least 18 of 20 caught, at most 3 false alarms.</p>
+        </div>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat-cell">
+          <span class="stat-label">Health score</span>
+          <strong class="stat-val" id="qa-health">--</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Cleared by hash</span>
+          <strong class="stat-val" id="qa-cleared">--</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Open defects</span>
+          <strong class="stat-val" id="qa-open">--</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Resolved memory</span>
+          <strong class="stat-val" id="qa-resolved">--</strong>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <h2>Defect board</h2>
+        <span class="hint">Accepting a defect stores its fingerprint so unchanged items stay quiet</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Check</th>
+              <th>Origin</th>
+              <th>Finding and evidence</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="qa-defect-rows">
+            <tr><td colspan="6">Loading defects…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ENGINE 2: FIGURE -->
+    <section id="view-figure" class="view" role="tabpanel" aria-label="Figure engine" hidden>
+      <div class="toolbar">
+        <div>
+          <h1>Figure Engine</h1>
+          <p class="sub">Original art stays untouched. Labels, leader lines, masks, and quiz hotspots live on separate layers.</p>
+        </div>
+        <div class="toolbar__actions">
+          <span class="proof-badge" id="fig-proof">0 pixels outside mask</span>
+        </div>
+      </div>
+
+      <div class="fig-grid">
+        <div class="fig-stage">
+          <div class="fig-controls" id="fig-version-btns" role="group" aria-label="Figure version">
+            <button class="seg is-selected" data-ver="labelled">Full</button>
+            <button class="seg" data-ver="clean">A Clean</button>
+            <button class="seg" data-ver="lines-only">B Lines only</button>
+            <button class="seg" data-ver="label-off">C Label off</button>
+            <button class="seg" data-ver="part-off">D Part off</button>
+          </div>
+          <div class="fig-canvas-wrap">
+            <svg id="heart-svg" viewBox="0 0 720 480" role="img" aria-label="Anterior view diagram of the human heart with interactive label layers">
+              <!-- Layer 1: Original artwork (never redrawn) -->
+              <g id="layer-art">
+                <rect x="0" y="0" width="720" height="480" fill="#f2f4f7" />
+                <!-- Superior vena cava -->
+                <rect x="268" y="88" width="38" height="94" fill="#3a64b0" stroke="#1b2230" stroke-width="2" />
+                <!-- Aorta arch -->
+                <path d="M330 146 C330 68, 392 62, 404 114 L404 152 L364 152 L364 116 C360 98, 352 102, 352 146 Z" fill="#c0392b" stroke="#1b2230" stroke-width="2" />
+                <!-- Pulmonary trunk -->
+                <path d="M342 178 L342 132 L416 132 L416 168 Z" fill="#4f7cc4" stroke="#1b2230" stroke-width="2" />
+                <!-- Right atrium -->
+                <ellipse cx="288" cy="216" rx="44" ry="42" fill="#4f7cc4" stroke="#1b2230" stroke-width="2" />
+                <!-- Left atrium -->
+                <ellipse cx="412" cy="206" rx="40" ry="38" fill="#d35444" stroke="#1b2230" stroke-width="2" />
+                <!-- Right ventricle -->
+                <path d="M254 252 L352 252 L362 372 C320 384, 266 346, 254 252 Z" fill="#3a64b0" stroke="#1b2230" stroke-width="2" />
+                <!-- Left ventricle (thick wall) -->
+                <path d="M352 252 L456 244 C466 320, 428 386, 362 372 Z" fill="#c0392b" stroke="#1b2230" stroke-width="4" />
+                <!-- Septum -->
+                <line x1="352" y1="242" x2="362" y2="372" stroke="#1b2230" stroke-width="4" />
+                <!-- Mitral valve -->
+                <path d="M380 250 L414 250 L402 266 L390 266 Z" fill="#f7f2e7" stroke="#1b2230" stroke-width="2" />
+              </g>
+              <!-- Layer 2: Optional part mask (Version D: grey shape, never invented anatomy) -->
+              <g id="layer-part-mask"></g>
+              <!-- Layer 3: Leader lines and tip hotspots -->
+              <g id="layer-lines"></g>
+              <!-- Layer 4: Label text and kept metadata -->
+              <g id="layer-labels"></g>
+            </svg>
+          </div>
+          <div class="fig-meta-bar">
+            <span id="fig-version-caption">Showing all 8 labels and 4 kept items</span>
+            <span id="fig-counts">2+2N = 18 files</span>
+          </div>
+        </div>
+
+        <aside class="fig-side">
+          <div class="side-block">
+            <h2>Answer-leak check</h2>
+            <div id="fig-leaks">Checking…</div>
+          </div>
+
+          <div class="side-block">
+            <h2>Interactive quiz</h2>
+            <p class="quiz-prompt" id="quiz-prompt">Start the quiz to hide one label and test by click or keyboard.</p>
+            <div class="quiz-controls">
+              <button class="btn btn--primary" id="btn-quiz-start">New question</button>
+              <select id="quiz-select" class="input" aria-label="Choose structure name"></select>
+              <button class="btn" id="btn-quiz-submit">Check answer</button>
+            </div>
+            <p class="quiz-feedback" id="quiz-feedback" aria-live="polite"></p>
+          </div>
+
+          <div class="side-block">
+            <h2>Alt text draft</h2>
+            <p class="mono-small" id="fig-alt-text">--</p>
+          </div>
+        </aside>
+      </div>
+
+      <div class="section-head">
+        <h2>Label decisions</h2>
+        <span class="hint">Keep or remove with rule reason and confidence</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Kind</th>
+              <th>Action</th>
+              <th>Reason</th>
+              <th>Confidence</th>
+              <th>Test C / D</th>
+            </tr>
+          </thead>
+          <tbody id="fig-item-rows">
+            <tr><td colspan="6">Loading figure manifest…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ENGINE 3: CONVERSION -->
+    <section id="view-conversion" class="view" role="tabpanel" aria-label="Conversion engine" hidden>
+      <div class="toolbar">
+        <div>
+          <h1>Conversion and EPUB Repair</h1>
+          <p class="sub">Pre-flight before effort, shared Book Model writers, and mechanical EPUB repair with zero text-change proof.</p>
+        </div>
+        <div class="toolbar__actions">
+          <select id="conv-target" class="input" aria-label="Target format">
+            <option value="EPUB">EPUB</option>
+            <option value="HTML">HTML</option>
+            <option value="XML">XML (JATS)</option>
+            <option value="MD">Markdown</option>
+            <option value="TXT">Plain text</option>
+          </select>
+          <button class="btn" id="btn-conv-preflight">Run pre-flight</button>
+          <button class="btn btn--primary" id="btn-conv-run">Convert now</button>
+        </div>
+      </div>
+
+      <div class="split-2">
+        <div class="box">
+          <h2>Pre-flight report</h2>
+          <div id="conv-preflight-out">Choose a format and run pre-flight to inspect hazards before conversion.</div>
+        </div>
+        <div class="box">
+          <h2>Converted output</h2>
+          <pre class="code-out" id="conv-out">No conversion run yet.</pre>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <h2>EPUB find and fix (5 common errors)</h2>
+        <button class="btn btn--primary" id="btn-epub-fix">Run repair + proof</button>
+      </div>
+      <div id="epub-fix-out" class="box">
+        <p>Run repair to fix missing language, missing identifier, heading order skip, missing alt text, and broken internal link, and verify the book prose SHA-256 hash is identical before and after.</p>
+      </div>
+    </section>
+
+    <!-- ENGINE 4: COURSEWARE -->
+    <section id="view-courseware" class="view" role="tabpanel" aria-label="Courseware engine" hidden>
+      <div class="toolbar">
+        <div>
+          <h1>Courseware Engine</h1>
+          <p class="sub">Legacy Flash rescue levels (honestly reported) with automated LMS path testing.</p>
+        </div>
+        <div class="toolbar__actions">
+          <select id="cw-standard" class="input" aria-label="Tracking standard">
+            <option value="SCORM 1.2">SCORM 1.2</option>
+            <option value="SCORM 2004">SCORM 2004</option>
+          </select>
+          <button class="btn btn--primary" id="btn-cw-robot">Run test robot</button>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <h2>Legacy library scan</h2>
+        <span class="hint">Rescue level states honestly what is possible</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Course</th>
+              <th>Source</th>
+              <th>Level</th>
+              <th>Reason</th>
+              <th>Effort</th>
+            </tr>
+          </thead>
+          <tbody id="cw-course-rows">
+            <tr><td colspan="5">Loading courses…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="section-head">
+        <h2>Automated test robot results</h2>
+        <span class="hint" id="cw-robot-meta">Verifies score delivery to LMS</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Test path</th>
+              <th>Score</th>
+              <th>LMS status</th>
+              <th>Packet preview</th>
+              <th>Verified</th>
+            </tr>
+          </thead>
+          <tbody id="cw-robot-rows">
+            <tr><td colspan="5">Click Run test robot to verify paths.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ENGINE 5: AUDIO -->
+    <section id="view-audio" class="view" role="tabpanel" aria-label="Audio engine" hidden>
+      <div class="toolbar">
+        <div>
+          <h1>Audio Engine</h1>
+          <p class="sub">Six tracks across five languages from one approved source block, with claim checks and glossary.</p>
+        </div>
+        <div class="toolbar__actions">
+          <span class="proof-badge" id="audio-claim-badge">0 unsupported claims</span>
+        </div>
+      </div>
+
+      <div class="audio-grid" id="audio-tracks"></div>
+
+      <div class="section-head">
+        <h2>Pronunciation glossary</h2>
+        <span class="hint">Standardized technical terms across all languages</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Term</th>
+              <th>Policy</th>
+              <th>Hindi</th>
+              <th>Kannada</th>
+              <th>Tamil</th>
+              <th>Telugu</th>
+            </tr>
+          </thead>
+          <tbody id="audio-glossary-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ENGINE 6: ASK-THE-BOOK -->
+    <section id="view-ask" class="view" role="tabpanel" aria-label="Ask-the-book engine" hidden>
+      <div class="toolbar">
+        <div>
+          <h1>Ask-the-book Engine</h1>
+          <p class="sub">Answers only from retrieved Chapter 9 passages. Cites exact page and block, or refuses honestly.</p>
+        </div>
+      </div>
+
+      <form id="ask-form" class="ask-bar">
+        <input id="ask-input" class="input ask-bar__input" type="text" placeholder="Ask about Chapter 9 (e.g. Why does blood flow only one way?)" required />
+        <button class="btn btn--primary" type="submit">Ask book</button>
+      </form>
+
+      <div class="preset-row">
+        <button class="btn btn--small" data-q="Why does blood flow only one way through the heart?">One-way flow</button>
+        <button class="btn btn--small" data-q="How thick is the left ventricle wall?">Left ventricle wall</button>
+        <button class="btn btn--small" data-q="How do coronary artery stents work during surgery?">Out of book test</button>
+        <button class="btn btn--small" data-q="I have chest pain what medicine should I take?">Safety refusal test</button>
+      </div>
+
+      <div id="ask-answer" class="box ask-answer">
+        <p>Ask a question to see grounded citations, figure highlight links, or an honest refusal.</p>
+      </div>
+
+      <div class="section-head">
+        <h2>Publisher insight question log</h2>
+        <span class="hint" id="ask-stats-hint">Tracks content gaps across reader questions</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Question</th>
+              <th>Answered</th>
+              <th>Sources</th>
+            </tr>
+          </thead>
+          <tbody id="ask-log-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

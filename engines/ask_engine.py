@@ -1,0 +1,158 @@
+"""Engine 6 · Ask-the-book Engine — cited RAG search, honest refusal, publisher insight log."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List
+
+from .core import SAMPLE_BOOK, now_iso
+
+_STOP = {
+    "the", "is", "are", "was", "were", "a", "an", "of", "to", "in", "on", "for", "and",
+    "or", "how", "what", "why", "does", "do", "can", "me", "my", "i", "it", "this", "that",
+    "through", "from", "with", "into", "about",
+}
+
+_MEDICAL_ADVICE_TERMS = {"prescribe", "dosage", "chest pain", "my symptoms", "cure my", "should i take", "diagnose"}
+
+_QUESTION_LOG: List[Dict[str, Any]] = [
+    {
+        "id": "QL-01",
+        "question": "Why does blood flow only one way through the heart?",
+        "language": "en",
+        "answered": True,
+        "sources": [{"page": 212, "block": "p-9-4"}, {"figure": "fig-9-1"}],
+        "helpful": True,
+        "ts": "2026-12-30T09:14:00Z",
+    },
+    {
+        "id": "QL-02",
+        "question": "How thick is the left ventricle wall compared to the right?",
+        "language": "en",
+        "answered": True,
+        "sources": [{"page": 213, "block": "p-9-5"}, {"block": "tbl-9-1"}],
+        "helpful": True,
+        "ts": "2026-12-30T09:22:00Z",
+    },
+    {
+        "id": "QL-03",
+        "question": "How do coronary artery stents work during surgery?",
+        "language": "en",
+        "answered": False,
+        "sources": [],
+        "helpful": None,
+        "ts": "2026-12-30T10:05:00Z",
+    },
+]
+
+
+def _tokens(text: str) -> List[str]:
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    return [w for w in words if len(w) > 2 and w not in _STOP]
+
+
+def ask_book(question: str, language: str = "en") -> Dict[str, Any]:
+    """Retrieve grounded passages from SAMPLE_BOOK, cite exact blocks, or honestly refuse."""
+    q_clean = (question or "").strip()
+    if not q_clean:
+        return {"answered": False, "refusal_reason": "empty", "answer": "Enter a question about Chapter 9.", "citations": [], "figure_highlight": None}
+
+    q_low = q_clean.lower()
+
+    # Safety refusal: no personal medical advice
+    if any(term in q_low for term in _MEDICAL_ADVICE_TERMS):
+        entry = {
+            "id": f"QL-{len(_QUESTION_LOG)+1:02d}",
+            "question": q_clean,
+            "language": language,
+            "answered": False,
+            "sources": [],
+            "helpful": None,
+            "ts": now_iso(),
+        }
+        _QUESTION_LOG.insert(0, entry)
+        return {
+            "answered": False,
+            "refusal_reason": "medical_safety",
+            "answer": "Not answered: this tutor explains the textbook only and does not give personal medical advice.",
+            "citations": [],
+            "figure_highlight": None,
+            "claim_check": "blocked_by_policy",
+        }
+
+    q_toks = set(_tokens(q_clean))
+    scored = []
+    for b in SAMPLE_BOOK["blocks"]:
+        if b["type"] == "heading":
+            continue
+        b_toks = set(_tokens(b["text"]))
+        overlap = q_toks & b_toks
+        if overlap:
+            score = len(overlap) / max(1, len(q_toks))
+            scored.append((score, len(overlap), b))
+
+    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+    # Require meaningful grounding (at least 1 strong match >= 0.34 or >= 2 overlapping tokens)
+    if not scored or (scored[0][0] < 0.34 and scored[0][1] < 2):
+        entry = {
+            "id": f"QL-{len(_QUESTION_LOG)+1:02d}",
+            "question": q_clean,
+            "language": language,
+            "answered": False,
+            "sources": [],
+            "helpful": None,
+            "ts": now_iso(),
+        }
+        _QUESTION_LOG.insert(0, entry)
+        return {
+            "answered": False,
+            "refusal_reason": "not_in_book",
+            "answer": "Not in this book. No passage in Chapter 9 covers this question.",
+            "citations": [],
+            "figure_highlight": None,
+            "claim_check": "refused_ungrounded",
+        }
+
+    top = [x[2] for x in scored[:2]]
+    answer_text = " ".join(b["text"] for b in top)
+    citations = [{"page": b["page"], "block": b["id"], "type": b["type"], "excerpt": b["text"][:90]} for b in top]
+
+    # Map figure highlight if a heart structure is mentioned
+    fig_highlight = None
+    for term in ["Aorta", "Superior vena cava", "Right atrium", "Left atrium", "Right ventricle", "Left ventricle", "Pulmonary trunk", "Mitral valve"]:
+        if term.lower() in q_low or term.lower() in answer_text.lower():
+            fig_highlight = term
+            break
+
+    entry = {
+        "id": f"QL-{len(_QUESTION_LOG)+1:02d}",
+        "question": q_clean,
+        "language": language,
+        "answered": True,
+        "sources": [{"page": c["page"], "block": c["block"]} for c in citations],
+        "helpful": True,
+        "ts": now_iso(),
+    }
+    _QUESTION_LOG.insert(0, entry)
+
+    return {
+        "answered": True,
+        "language": language,
+        "answer": answer_text,
+        "citations": citations,
+        "figure_highlight": fig_highlight,
+        "claim_check": "all_claims_grounded_in_source",
+    }
+
+
+def get_insights() -> Dict[str, Any]:
+    total = len(_QUESTION_LOG)
+    answered = sum(1 for q in _QUESTION_LOG if q["answered"])
+    unanswered = [q["question"] for q in _QUESTION_LOG if not q["answered"]]
+    return {
+        "total_questions": total,
+        "answered_count": answered,
+        "unanswered_gaps": unanswered,
+        "log": _QUESTION_LOG[:20],
+    }

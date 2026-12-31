@@ -1,0 +1,121 @@
+"""Engine 5 · Audio Engine — six tracks across five languages with claim check & glossary."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+GLOSSARY: List[Dict[str, str]] = [
+    {"term": "Left atrium", "policy": "Keep English pronunciation with local gloss", "hi": "Left atrium (बायाँ आलिंद)", "kn": "Left atrium (ಎಡ ಆಲಿಂ)", "ta": "Left atrium (இடது ஆலிந்தம்)", "te": "Left atrium (ఎడమ కర్ణిక)"},
+    {"term": "Mitral valve", "policy": "Keep English medical term", "hi": "Mitral valve", "kn": "Mitral valve", "ta": "Mitral valve", "te": "Mitral valve"},
+    {"term": "Aorta", "policy": "Keep English medical term", "hi": "Aorta (महाधमनी)", "kn": "Aorta (ಮಹಾಧಮನಿ)", "ta": "Aorta (பெருந்தமனி)", "te": "Aorta (మహాధమని)"},
+]
+
+TRACKS: List[Dict[str, Any]] = [
+    {
+        "id": "en-exact",
+        "language": "English",
+        "native_label": "English · exact reading",
+        "kind": "exact",
+        "label_tag": "Exact book text",
+        "script": (
+            "Oxygen-rich blood returns from the lungs to the left atrium, moves through the "
+            "mitral valve into the thick-walled left ventricle, and is ejected into the aorta "
+            "for systemic distribution."
+        ),
+        "claim_check": {"supported": 3, "unsupported": 0, "status": "verified"},
+        "status": "approved",
+        "timings": [
+            {"start": 0.0, "end": 4.2, "text": "Oxygen-rich blood returns from the lungs to the left atrium,"},
+            {"start": 4.2, "end": 8.6, "text": "moves through the mitral valve into the thick-walled left ventricle,"},
+            {"start": 8.6, "end": 12.1, "text": "and is ejected into the aorta for systemic distribution."},
+        ],
+    },
+    {
+        "id": "en-explain",
+        "language": "English",
+        "native_label": "English · AI explanation",
+        "kind": "explanation",
+        "label_tag": "AI explanation",
+        "script": (
+            "Think of the left side of your heart as the main pump for your whole body. "
+            "Fresh, oxygen-rich blood arrives from the lungs into the left atrium. "
+            "It passes through a one-way door called the mitral valve into the left ventricle — "
+            "whose thick wall (about 12 mm) gives it the strength to push blood out through the aorta."
+        ),
+        "claim_check": {"supported": 4, "unsupported": 0, "status": "verified"},
+        "status": "needs_review",
+        "timings": [
+            {"start": 0.0, "end": 4.8, "text": "Think of the left side of your heart as the main pump for your whole body."},
+            {"start": 4.8, "end": 8.9, "text": "Fresh, oxygen-rich blood arrives from the lungs into the left atrium."},
+            {"start": 8.9, "end": 15.2, "text": "It passes through the mitral valve into the thick-walled left ventricle (12 mm) and out through the aorta."},
+        ],
+    },
+    {
+        "id": "hi",
+        "language": "Hindi",
+        "native_label": "हिन्दी · AI explanation",
+        "kind": "explanation",
+        "label_tag": "AI explanation",
+        "script": (
+            "फेफड़ों से ऑक्सीजन युक्त रक्त Left atrium में आता है। यहाँ से यह एकतरफा Mitral valve "
+            "से होकर Left ventricle में जाता है। Left ventricle की मोटी दीवार (लगभग 12 mm) रक्त को "
+            "Aorta के माध्यम से पूरे शरीर में पंप करती है।"
+        ),
+        "claim_check": {"supported": 3, "unsupported": 0, "status": "verified"},
+        "status": "needs_review",
+        "timings": [{"start": 0.0, "end": 11.4, "text": "हिन्दी व्याख्या — स्रोत ब्लॉक p-9-3 और tbl-9-1 से जाँची गई"}],
+    },
+    {
+        "id": "kn",
+        "language": "Kannada",
+        "native_label": "ಕನ್ನಡ · AI explanation",
+        "kind": "explanation",
+        "label_tag": "AI explanation",
+        "script": (
+            "ಶ್ವಾಸಕೋಶಗಳಿಂದ ಆಮ್ಲಜನಕಯುಕ್ತ ರಕ್ತವು Left atrium ಗೆ ಬರುತ್ತದೆ. ಅಲ್ಲಿಂದ Mitral valve ಮೂಲಕ "
+            "12 mm ದಪ್ಪದ Left ventricle ಗೆ ಹೋಗಿ, Aorta ಮೂಲಕ ದೇಹದ ಎಲ್ಲ ಭಾಗಗಳಿಗೆ ಪಂಪ್ ಆಗುತ್ತದೆ."
+        ),
+        "claim_check": {"supported": 3, "unsupported": 0, "status": "verified"},
+        "status": "needs_review",
+        "timings": [{"start": 0.0, "end": 10.8, "text": "ಕನ್ನಡ ವಿವರಣೆ — p-9-3 ಮತ್ತು tbl-9-1 ಆಧಾರಿತ"}],
+    },
+    {
+        "id": "ta",
+        "language": "Tamil",
+        "native_label": "தமிழ் · AI explanation",
+        "kind": "explanation",
+        "label_tag": "AI explanation",
+        "script": (
+            "நுரையீரலில் இருந்து ஆக்ஸிஜன் நிறைந்த இரத்தம் Left atrium-க்கு வருகிறது. பின்னர் "
+            "Mitral valve வழியாக 12 mm தடிமன் கொண்ட Left ventricle-க்கு சென்று Aorta வழியே உடல் முழுவதும் செலுத்தப்படுகிறது."
+        ),
+        "claim_check": {"supported": 3, "unsupported": 0, "status": "verified"},
+        "status": "needs_review",
+        "timings": [{"start": 0.0, "end": 11.2, "text": "தமிழ் விளக்கம் — p-9-3 மற்றும் tbl-9-1 அடிப்படையில்"}],
+    },
+    {
+        "id": "te",
+        "language": "Telugu",
+        "native_label": "తెలుగు · AI explanation",
+        "kind": "explanation",
+        "label_tag": "AI explanation",
+        "script": (
+            "ఊపిరితిత్తుల నుండి ఆక్సిజన్ ఉన్న రక్తం Left atrium లోకి వస్తుంది. అది Mitral valve ద్వారా "
+            "12 mm మందం గల Left ventricle లోకి వెళ్లి, Aorta ద్వారా శరీరమంతా పంపబడుతుంది."
+        ),
+        "claim_check": {"supported": 3, "unsupported": 0, "status": "verified"},
+        "status": "needs_review",
+        "timings": [{"start": 0.0, "end": 10.9, "text": "తెలుగు వివరణ — p-9-3 మరియు tbl-9-1 ఆధారంగా"}],
+    },
+]
+
+
+def get_audio_overview() -> Dict[str, Any]:
+    return {
+        "source_block": "p-9-3",
+        "tracks_count": len(TRACKS),
+        "unsupported_claims_total": sum(t["claim_check"]["unsupported"] for t in TRACKS),
+        "glossary": GLOSSARY,
+        "tracks": TRACKS,
+        "note": "Audio tracks keep the book text in English; explanations speak naturally in five languages. Use browser speech synthesis to preview en-exact/en-explain.",
+    }
