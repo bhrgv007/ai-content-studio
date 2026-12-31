@@ -675,14 +675,28 @@
         <td>${esc(item.reason)}</td>
         <td>${Math.round(item.confidence * 100)}%</td>
         <td>
+          <button class="btn btn--small" data-figtoggle="${esc(item.id)}">${item.action === "remove" ? "Keep" : "Remove label"}</button>
           ${item.action === "remove"
-            ? `<button class="btn btn--small" data-figtest="label-off" data-id="${esc(item.id)}">Hide label</button>
-               <button class="btn btn--small" data-figtest="part-off" data-id="${esc(item.id)}">Hide part</button>
-               <button class="btn btn--small" data-figdel="${esc(item.id)}">Remove</button>`
-            : "Kept"}
+            ? `<button class="btn btn--small" data-figtest="label-off" data-id="${esc(item.id)}">Quiz ?</button>
+               <button class="btn btn--small" data-figdel="${esc(item.id)}">Delete</button>`
+            : ""}
         </td>
       </tr>
     `).join("");
+    $$("[data-figtoggle]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const updated = state.figData.figure.items.map((it) => {
+          if (it.id !== btn.dataset.figtoggle) return it;
+          const nextAction = it.action === "remove" ? "keep" : "remove";
+          return { ...it, action: nextAction, reason: `Reviewer override: set to ${nextAction}` };
+        });
+        const pkg = await api("/api/figures/custom", { method: "POST", body: JSON.stringify({ figure: { ...state.figData.figure, items: updated } }) });
+        state.figData = pkg;
+        $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
+        renderFigureTable(pkg.figure.items);
+        renderHeartSVG();
+      });
+    });
     $$("[data-figtest]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.figVersion = btn.dataset.figtest;
@@ -711,6 +725,80 @@
     loadFigure(e.target.value);
   });
 
+  async function autoDetectAndRemoveLabels() {
+    if (!state.figCustomEl || !state.figCustomImg) {
+      $("#fig-tool-note").textContent = "Upload a real PNG, JPG, or WebP figure first, then auto-detect removes labels automatically.";
+      return;
+    }
+    const note = $("#fig-tool-note");
+    if (!window.Tesseract || typeof window.Tesseract.recognize !== "function") {
+      note.textContent = "OCR engine is still loading from CDN. Try again in a moment, or use Manual mask.";
+      return;
+    }
+    note.textContent = "Running automatic OCR to find all baked-in label boxes…";
+    try {
+      const cw = 720, ch = 480;
+      const c = document.createElement("canvas");
+      c.width = cw;
+      c.height = ch;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, cw, ch);
+      const img = state.figCustomEl;
+      const scale = Math.min(cw / img.naturalWidth, ch / img.naturalHeight);
+      const dw = img.naturalWidth * scale;
+      const dh = img.naturalHeight * scale;
+      const dx = (cw - dw) / 2;
+      const dy = (ch - dh) / 2;
+      ctx.drawImage(img, dx, dy, dw, dh);
+
+      const res = await window.Tesseract.recognize(c.toDataURL("image/png"), "eng");
+      const rawLines = (res.data && res.data.lines) || [];
+      const pad = 4;
+      const ocrLines = rawLines
+        .filter((ln) => ln.text && ln.text.trim().length >= 2 && ln.bbox)
+        .map((ln) => ({
+          text: ln.text.trim(),
+          confidence: ln.confidence || 75,
+          box: [
+            Math.max(0, Math.round(ln.bbox.x0 - pad)),
+            Math.max(0, Math.round(ln.bbox.y0 - pad)),
+            Math.min(cw, Math.round(ln.bbox.x1 + pad)),
+            Math.min(ch, Math.round(ln.bbox.y1 + pad)),
+          ],
+        }));
+
+      if (!ocrLines.length) {
+        note.textContent = "No readable labels detected automatically. Use Manual mask to cover any stylized or rotated text.";
+        return;
+      }
+
+      const pkg = await api("/api/figures/classify", {
+        method: "POST",
+        body: JSON.stringify({ filename: state.figCustomName || "uploaded.png", size: [cw, ch], ocr_lines: ocrLines }),
+      });
+      state.figData = pkg;
+      const firstRm = pkg.figure.items.find((i) => i.action === "remove");
+      state.figTargetId = firstRm ? firstRm.id : "";
+      state.figVersion = "clean";
+      syncVersionButtons();
+      $("#fig-counts").textContent = `2+2N = ${pkg.counts.versions_total} files`;
+      $("#fig-alt-text").textContent = pkg.alt_text_draft;
+      const leaksBox = $("#fig-leaks");
+      if (pkg.answer_leaks.length) {
+        leaksBox.innerHTML = pkg.answer_leaks.map((l) => `<p><span class="tag tag--major">leak</span> <strong>${esc(l.leaked_label)}</strong> appears in ${esc(l.source_kind)}.</p>`).join("");
+      } else {
+        leaksBox.innerHTML = '<p><span class="tag tag--ok">clean</span> No answer leaks found in kept keys.</p>';
+      }
+      renderFigureTable(pkg.figure.items);
+      renderHeartSVG();
+      note.textContent = `Done: detected ${pkg.counts.total_items} text items, automatically removed ${pkg.counts.removable_labels} labels and kept ${pkg.counts.kept_items}. Click Keep/Remove label on any row to adjust, then Download PNG.`;
+    } catch (err) {
+      note.textContent = `Automatic OCR failed (${err.message || "error"}). You can still use Manual mask.`;
+    }
+  }
+
+  $("#btn-fig-auto-clean").addEventListener("click", autoDetectAndRemoveLabels);
   $("#btn-fig-tool-erase").addEventListener("click", () => setFigTool("erase"));
   $("#btn-fig-tool-part").addEventListener("click", () => setFigTool("part"));
   $("#btn-fig-clear-masks").addEventListener("click", async () => {
@@ -761,7 +849,7 @@
     syncVersionButtons();
     renderFigureTable([]);
     renderHeartSVG();
-    setFigTool("erase");
+    await autoDetectAndRemoveLabels();
   });
 
   const heartSvg = $("#heart-svg");

@@ -12,7 +12,7 @@ from engines.audio_engine import check_claims_against_source, get_audio_overview
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
 from engines.core import SAMPLE_BOOK, make_defect, parse_text_to_book_model
 from engines.courseware_engine import build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
-from engines.figure_engine import build_figure_package
+from engines.figure_engine import build_figure_package, classify_ocr_items
 from engines.qa_engine import run_planted_error_self_test
 
 
@@ -44,7 +44,18 @@ def test_figure_engine():
     pkg2 = build_figure_package("fig-9-2")
     assert pkg2["counts"]["removable_labels"] == 5
     assert pkg2["counts"]["versions_total"] == 12
-    print(f"Figure engine PASS: Heart ({pkg['counts']['versions_total']} versions, {len(pkg['answer_leaks'])} leak) + Lungs ({pkg2['counts']['versions_total']} versions)")
+
+    ocr_pkg = classify_ocr_items([
+        {"text": "Left atrium", "box": [100, 120, 220, 148], "confidence": 94},
+        {"text": "Anterior view", "box": [20, 20, 140, 42], "confidence": 98},
+        {"text": "SUPERIOR", "box": [310, 16, 390, 36], "confidence": 96},
+        {"text": "Key: Red = Left atrium", "box": [20, 430, 280, 456], "confidence": 91},
+        {"text": "CC BY 4.0", "box": [500, 430, 620, 456], "confidence": 99},
+    ], image_name="sample-heart.png")
+    assert ocr_pkg["counts"]["removable_labels"] == 1
+    assert ocr_pkg["counts"]["kept_items"] == 4
+    assert len(ocr_pkg["answer_leaks"]) == 1
+    print(f"Figure engine PASS: Heart ({pkg['counts']['versions_total']}), Lungs ({pkg2['counts']['versions_total']}), OCR classifier ({ocr_pkg['counts']['removable_labels']} removed, {ocr_pkg['counts']['kept_items']} kept, leak caught)")
 
 
 def test_conversion_and_epub_fix():

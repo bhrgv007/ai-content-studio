@@ -10,6 +10,7 @@ Routes:
   POST /api/qa/undo
   GET  /api/figures
   POST /api/figures/custom
+  POST /api/figures/classify
   POST /api/conversion/preflight
   POST /api/conversion/run
   GET  /api/conversion/epub-fix
@@ -49,7 +50,7 @@ from engines.core import (
     parse_text_to_book_model,
 )
 from engines.courseware_engine import build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
-from engines.figure_engine import build_figure_package
+from engines.figure_engine import build_figure_package, classify_ocr_items
 from engines.qa_engine import compare_books, run_planted_error_self_test
 
 _RESOLVED_FPS: set[str] = set()
@@ -248,6 +249,19 @@ class handler(BaseHTTPRequestHandler):
                     return
                 pkg = build_figure_package(custom_figure=custom_fig)
                 _ACTIVITY_LOG.insert(0, make_activity("figure-engine", "figure", "custom_figure", f"Processed custom figure '{custom_fig.get('title', 'custom')}' ({pkg['counts']['versions_total']} versions)."))
+                self._send_json(200, pkg)
+
+            elif path == "/api/figures/classify":
+                ocr_lines = body.get("ocr_lines")
+                if not isinstance(ocr_lines, list):
+                    self._send_json(400, {"error": "Provide ocr_lines array."})
+                    return
+                pkg = classify_ocr_items(
+                    ocr_lines,
+                    image_name=str(body.get("filename", "uploaded.png")),
+                    size=body.get("size") if isinstance(body.get("size"), list) else None,
+                )
+                _ACTIVITY_LOG.insert(0, make_activity("figure-engine", "figure", "auto_ocr_classify", f"Classified {pkg['counts']['total_items']} OCR items ({pkg['counts']['removable_labels']} removed, {pkg['counts']['kept_items']} kept)."))
                 self._send_json(200, pkg)
 
             elif path == "/api/conversion/preflight":

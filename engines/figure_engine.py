@@ -2,7 +2,68 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
+
+_ORIENTATION_WORDS = {
+    "SUPERIOR", "INFERIOR", "ANTERIOR", "POSTERIOR", "LATERAL", "MEDIAL",
+    "DORSAL", "VENTRAL", "PROXIMAL", "DISTAL", "LEFT", "RIGHT",
+}
+
+
+def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploaded.png", size: Optional[List[int]] = None) -> Dict[str, Any]:
+    """Label Agent: classify real OCR text boxes as keep or remove using Figure Studio house rules."""
+    items: List[Dict[str, Any]] = []
+    for idx, line in enumerate(ocr_lines):
+        raw_text = " ".join(str(line.get("text", "")).split()).strip()
+        box = line.get("box") or [0, 0, 40, 20]
+        conf = float(line.get("confidence", 0.85))
+        if conf > 1.0:
+            conf = round(conf / 100.0, 2)
+        if len(raw_text) < 2 or not any(ch.isalpha() for ch in raw_text):
+            continue
+
+        low = raw_text.lower()
+        up = raw_text.upper().strip(" .:,;")
+
+        if any(tok in low for tok in ("©", "copyright", "cc by", "all rights reserved", "wolters kluwer", "elsevier", "pearson")):
+            kind, action, reason = "copyright", "keep", "Credit or copyright line: always kept"
+        elif up in _ORIENTATION_WORDS:
+            kind, action, reason = "orientation", "keep", "Orientation tag: kept per house rules"
+        elif re.match(r"^(figure|fig\.?|table)\s+\d+", low) or any(v in low for v in ("anterior view", "posterior view", "inferior view", "superior view", "lateral view", "cross section")):
+            kind, action, reason = "caption", "keep", "View caption or figure title: kept per house rules"
+        elif low.startswith("key:") or "=" in raw_text:
+            kind, action, reason = "key", "keep", "Colour/abbreviation key: kept, checked for answer leaks"
+        elif len(raw_text) <= 2:
+            kind, action, reason = "reference", "keep", "Short key reference token: kept per house rules"
+        else:
+            kind, action, reason = "label", "remove", "Detected structure label: remove for clean version"
+
+        x1, y1, x2, y2 = [int(round(v)) for v in box]
+        cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+        items.append({
+            "id": f"ocr{idx+1:02d}",
+            "text": raw_text,
+            "box": [x1, y1, x2, y2],
+            "kind": kind,
+            "action": action,
+            "reason": reason,
+            "leader": None,
+            "tips": [[cx, cy]],
+            "part_area": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]] if action == "remove" else None,
+            "confidence": round(max(0.0, min(1.0, conf)), 2),
+            "status": "approved" if conf >= 0.7 else "needs_review",
+        })
+
+    custom_fig = {
+        "figure": image_name,
+        "title": f"Auto-processed figure: {image_name}",
+        "size": size or [720, 480],
+        "license": "User-supplied image",
+        "source_type": "raster upload + automatic OCR + rule classifier",
+        "items": items,
+    }
+    return build_figure_package(custom_figure=custom_fig)
 
 DEMO_FIGURES: Dict[str, Dict[str, Any]] = {
     "fig-9-1": {

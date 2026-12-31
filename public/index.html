@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to workspace</a>
@@ -304,13 +305,14 @@
           </div>
           <div class="fig-export-bar">
             <input id="fig-mask-name" class="input fig-mask-input" type="text" placeholder="Label name (optional)" aria-label="Label name for mask" />
-            <button type="button" class="btn btn--small" id="btn-fig-tool-erase">Draw erase mask</button>
-            <button type="button" class="btn btn--small" id="btn-fig-tool-part">Draw part mask</button>
-            <button type="button" class="btn btn--small" id="btn-fig-clear-masks">Clear masks</button>
-            <button type="button" class="btn btn--small btn--primary" id="btn-fig-export-png">Download PNG</button>
+            <button type="button" class="btn btn--small btn--primary" id="btn-fig-auto-clean">Auto-detect &amp; remove</button>
+            <button type="button" class="btn btn--small" id="btn-fig-tool-erase">Manual mask</button>
+            <button type="button" class="btn btn--small" id="btn-fig-tool-part">Part mask</button>
+            <button type="button" class="btn btn--small" id="btn-fig-clear-masks">Clear</button>
+            <button type="button" class="btn btn--small" id="btn-fig-export-png">Download PNG</button>
             <button type="button" class="btn btn--small" id="btn-fig-export-json">Download JSON</button>
           </div>
-          <p class="fig-tool-note" id="fig-tool-note">Tip: upload any real PNG/JPG figure, then click "Draw erase mask" and drag a box over each baked-in name to remove it.</p>
+          <p class="fig-tool-note" id="fig-tool-note">Upload any PNG, JPG, or WebP figure. Automatic OCR detects label boxes, applies keep/remove rules, and erases labels cleanly.</p>
         </div>
 
         <aside class="fig-side">
