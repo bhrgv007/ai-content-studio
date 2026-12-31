@@ -6,6 +6,8 @@
     figTargetId: "t04",
     quizCurrent: null,
     resolvedFps: [],
+    cwMode: "prompt",
+    generatedCourse: null,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -506,12 +508,108 @@
   $("#btn-conv-run").addEventListener("click", runConvert);
   $("#btn-epub-fix").addEventListener("click", runEpubFix);
 
+  async function buildCourse(e) {
+    e.preventDefault();
+    const statusEl = $("#cw-create-status");
+    const std = $("#cw-standard").value;
+    const level = $("#cw-level").value;
+    const modules_count = Number($("#cw-modules").value || 3);
+    statusEl.textContent = "Building LMS-ready course…";
+
+    const payload = { mode: state.cwMode, standard: std, level, modules_count };
+    if (state.cwMode === "prompt") {
+      payload.prompt = $("#cw-prompt").value.trim();
+      if (!payload.prompt) {
+        statusEl.textContent = "Enter a course prompt first.";
+        return;
+      }
+    } else {
+      const fileInput = $("#cw-file");
+      const pasted = $("#cw-paste").value.trim();
+      if (fileInput.files && fileInput.files[0]) {
+        const file = fileInput.files[0];
+        payload.filename = file.name;
+        payload.content_base64 = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result || ""));
+          r.onerror = () => reject(new Error("Could not read file"));
+          r.readAsDataURL(file);
+        });
+      } else if (pasted) {
+        payload.filename = "pasted-source.txt";
+        payload.content_text = pasted;
+      } else {
+        statusEl.textContent = "Upload a PDF, EPUB, HTML, XML, MD, or TXT file, or paste source text.";
+        return;
+      }
+    }
+
+    try {
+      const course = await api("/api/courseware/create", { method: "POST", body: JSON.stringify(payload) });
+      state.generatedCourse = course;
+      $("#cw-generated-panel").hidden = false;
+      $("#cw-gen-title").textContent = course.title;
+      $("#cw-gen-meta").textContent = `${course.standard}  ${course.modules.length} modules  ${course.total_duration_min} min  ${course.source_label}`;
+      $("#cw-gen-modules").innerHTML = course.modules.map((m) => `
+        <div class="cw-mod">
+          <strong>${esc(m.title)}</strong> (${m.duration_min} min)
+          <p>${esc(m.summary)}</p>
+        </div>
+      `).join("");
+      $("#cw-gen-manifest").textContent = course.manifest_xml;
+      if (course.robot) renderRobot(course.robot);
+      statusEl.textContent = `Course created and verified: ${course.robot.paths_passed}/${course.robot.paths_tested} robot paths passed.`;
+      loadOverview();
+    } catch (err) {
+      statusEl.textContent = err.message || "Could not create course.";
+    }
+  }
+
+  async function downloadScormZip() {
+    if (!state.generatedCourse) return;
+    const std = $("#cw-standard").value;
+    const res = await fetch("/api/courseware/export-scorm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ course: state.generatedCourse, standard: std }),
+    });
+    if (!res.ok) {
+      $("#cw-create-status").textContent = "SCORM export failed.";
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${state.generatedCourse.id}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
   $("#btn-cw-robot").addEventListener("click", async () => {
     const std = $("#cw-standard").value;
-    const robot = await api("/api/courseware/robot", { method: "POST", body: JSON.stringify({ standard: std }) });
+    const body = { standard: std };
+    if (state.generatedCourse) {
+      body.quiz = state.generatedCourse.quiz;
+      body.course_id = state.generatedCourse.id;
+    }
+    const robot = await api("/api/courseware/robot", { method: "POST", body: JSON.stringify(body) });
     renderRobot(robot);
     loadOverview();
   });
+
+  $$("#cw-mode-btns .seg").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.cwMode = btn.dataset.cwMode;
+      $$("#cw-mode-btns .seg").forEach((b) => b.classList.toggle("is-selected", b === btn));
+      $("#cw-prompt-pane").hidden = state.cwMode !== "prompt";
+      $("#cw-file-pane").hidden = state.cwMode !== "file";
+    });
+  });
+  $("#cw-create-form").addEventListener("submit", buildCourse);
+  $("#btn-cw-download").addEventListener("click", downloadScormZip);
 
   $("#ask-form").addEventListener("submit", (e) => {
     e.preventDefault();

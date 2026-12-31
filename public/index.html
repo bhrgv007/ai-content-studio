@@ -370,14 +370,86 @@
       <div class="toolbar">
         <div>
           <h1>Courseware Engine</h1>
-          <p class="sub">Legacy Flash rescue levels (honestly reported) with automated LMS path testing.</p>
+          <p class="sub">Create LMS-ready courses from scratch with a prompt or from PDF, EPUB, HTML, XML, MD, and TXT files, or rescue legacy Flash courses.</p>
         </div>
         <div class="toolbar__actions">
           <select id="cw-standard" class="input" aria-label="Tracking standard">
             <option value="SCORM 1.2">SCORM 1.2</option>
             <option value="SCORM 2004">SCORM 2004</option>
           </select>
-          <button class="btn btn--primary" id="btn-cw-robot">Run test robot</button>
+          <button class="btn" id="btn-cw-robot">Run test robot</button>
+        </div>
+      </div>
+
+      <div class="box cw-creator">
+        <div class="cw-creator__head">
+          <h2>Create LMS-ready course</h2>
+          <div class="seg-group" role="group" aria-label="Course source mode" id="cw-mode-btns">
+            <button type="button" class="seg is-selected" data-cw-mode="prompt">From prompt</button>
+            <button type="button" class="seg" data-cw-mode="file">From file</button>
+          </div>
+        </div>
+
+        <form id="cw-create-form" class="cw-form">
+          <div id="cw-prompt-pane">
+            <label class="field-label" for="cw-prompt">Course topic or prompt</label>
+            <textarea id="cw-prompt" class="input cw-textarea" rows="3" placeholder="Example: Blood flow through heart chambers and valves for first-year nursing students"></textarea>
+          </div>
+
+          <div id="cw-file-pane" hidden>
+            <label class="field-label" for="cw-file">Upload PDF, EPUB, HTML, XML, MD, or TXT</label>
+            <input id="cw-file" class="input" type="file" accept=".pdf,.epub,.html,.htm,.xml,.md,.txt" />
+            <label class="field-label" for="cw-paste">Or paste source text directly</label>
+            <textarea id="cw-paste" class="input cw-textarea" rows="3" placeholder="Paste chapter text if you prefer not to upload a file"></textarea>
+          </div>
+
+          <div class="cw-options">
+            <div>
+              <label class="field-label" for="cw-level">Difficulty</label>
+              <select id="cw-level" class="input">
+                <option value="beginner">Beginner</option>
+                <option value="intermediate" selected>Intermediate</option>
+                <option value="advanced">Advanced</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="cw-modules">Modules</label>
+              <select id="cw-modules" class="input">
+                <option value="2">2</option>
+                <option value="3" selected>3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+              </select>
+            </div>
+            <div class="cw-submit-cell">
+              <button type="submit" class="btn btn--primary" id="btn-cw-build">Build LMS course</button>
+            </div>
+          </div>
+        </form>
+
+        <p class="quiz-feedback" id="cw-create-status" aria-live="polite"></p>
+      </div>
+
+      <div id="cw-generated-panel" class="box cw-output" hidden>
+        <div class="cw-creator__head">
+          <div>
+            <h2 id="cw-gen-title">Generated course</h2>
+            <p class="mono-small" id="cw-gen-meta"></p>
+          </div>
+          <div class="toolbar__actions">
+            <button type="button" class="btn btn--primary" id="btn-cw-download">Download SCORM .zip</button>
+          </div>
+        </div>
+        <div class="split-2">
+          <div>
+            <h3>Modules</h3>
+            <div id="cw-gen-modules"></div>
+          </div>
+          <div>
+            <h3>LMS manifest (imsmanifest.xml)</h3>
+            <pre class="code-out" id="cw-gen-manifest"></pre>
+          </div>
         </div>
       </div>
 

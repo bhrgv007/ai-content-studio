@@ -12,6 +12,8 @@ Routes:
   POST /api/conversion/run
   GET  /api/conversion/epub-fix
   GET  /api/courseware
+  POST /api/courseware/create
+  POST /api/courseware/export-scorm
   POST /api/courseware/robot
   GET  /api/audio
   POST /api/ask
@@ -35,7 +37,7 @@ from engines.ask_engine import ask_book, get_insights
 from engines.audio_engine import get_audio_overview
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight
 from engines.core import SAMPLE_BOOK, compute_book_fingerprint, make_activity
-from engines.courseware_engine import get_courseware_overview, run_courseware_robot
+from engines.courseware_engine import build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
 from engines.figure_engine import build_figure_package
 from engines.qa_engine import compare_books, run_planted_error_self_test
 
@@ -204,10 +206,40 @@ class handler(BaseHTTPRequestHandler):
                 res = convert_book(SAMPLE_BOOK, fmt)
                 _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "convert", f"Converted {SAMPLE_BOOK['id']} to {res['target_format']} ({res['fidelity_percent']}% block fidelity)."))
                 self._send_json(200, res)
+            elif path == "/api/courseware/create":
+                course = create_course(
+                    mode=str(body.get("mode", "prompt")),
+                    prompt=str(body.get("prompt", "")),
+                    filename=str(body.get("filename", "notes.txt")),
+                    content_text=str(body.get("content_text", "")),
+                    content_base64=str(body.get("content_base64", "")),
+                    standard=str(body.get("standard", "SCORM 1.2")),
+                    level=str(body.get("level", "intermediate")),
+                    modules_count=int(body.get("modules_count", 3)),
+                )
+                _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "create_course", f"Created LMS-ready course '{course['title']}' ({course['standard']}, {len(course['modules'])} modules)."))
+                self._send_json(200, course)
+            elif path == "/api/courseware/export-scorm":
+                course = body.get("course")
+                if not isinstance(course, dict) or not course.get("modules"):
+                    self._send_json(400, {"error": "Valid course object is required."})
+                    return
+                std = str(body.get("standard", course.get("standard", "SCORM 1.2")))
+                raw = build_scorm_zip_bytes(course, std)
+                fname = f"{course.get('id', 'course')}.zip"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(raw)
             elif path == "/api/courseware/robot":
                 std = str(body.get("standard", "SCORM 1.2"))
-                res = run_courseware_robot(std)
-                _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "robot_test", f"Tested {res['paths_tested']} paths under {std}: {res['paths_passed']} passed."))
+                quiz = body.get("quiz")
+                cid = str(body.get("course_id", "cw-cardiac-101"))
+                res = run_courseware_robot(std, quiz=quiz if isinstance(quiz, list) else None, course_id=cid)
+                _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "robot_test", f"Tested {res['paths_tested']} paths under {std} for {cid}: {res['paths_passed']} passed."))
                 self._send_json(200, res)
             elif path == "/api/ask":
                 q = str(body.get("question", ""))

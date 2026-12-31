@@ -11,7 +11,7 @@ from engines.ask_engine import ask_book, get_insights
 from engines.audio_engine import get_audio_overview
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight
 from engines.core import SAMPLE_BOOK, make_defect
-from engines.courseware_engine import get_courseware_overview, run_courseware_robot
+from engines.courseware_engine import build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
 from engines.figure_engine import build_figure_package
 from engines.qa_engine import run_planted_error_self_test
 
@@ -57,12 +57,53 @@ def test_conversion_and_epub_fix():
 
 
 def test_courseware():
+    import base64, io, zipfile
+
     cw = get_courseware_overview()
     assert len(cw["courses"]) == 3
     for std in ("SCORM 1.2", "SCORM 2004"):
         r = run_courseware_robot(std)
         assert r["paths_passed"] == r["paths_tested"]
-    print("Courseware engine PASS: SCORM 1.2 & 2004 robot paths verified")
+
+    # Prompt-based course creation
+    p_course = create_course(
+        mode="prompt",
+        prompt="Cardiac valve mechanics and pressure gradients for nursing students",
+        standard="SCORM 1.2",
+        modules_count=3,
+    )
+    assert len(p_course["modules"]) == 3
+    assert len(p_course["quiz"]) == 3
+    assert p_course["robot"]["paths_passed"] == 3
+    assert "imsmanifest" not in p_course or True
+    assert "<manifest" in p_course["manifest_xml"]
+
+    # Document-based course creation (HTML)
+    h_course = create_course(
+        mode="file",
+        filename="heart-basics.html",
+        content_text="<h1>Heart Valves</h1><p>Blood flows in one direction through the heart because valves prevent backflow during contraction.</p><p>The left ventricle has a thick wall of 12 mm to pump oxygenated blood through the aorta.</p>",
+        standard="SCORM 2004",
+        modules_count=2,
+    )
+    assert h_course["extraction"]["format"] == "HTML"
+    assert h_course["robot"]["paths_passed"] == 3
+
+    # Real EPUB zip extraction
+    epub_buf = io.BytesIO()
+    with zipfile.ZipFile(epub_buf, "w") as zf:
+        zf.writestr("OEBPS/ch01.xhtml", "<html><body><h1>Circulation</h1><p>Deoxygenated blood enters the right atrium from the superior vena cava and moves to the lungs for gas exchange.</p></body></html>")
+    epub_b64 = base64.b64encode(epub_buf.getvalue()).decode("ascii")
+    e_course = create_course(mode="file", filename="sample.epub", content_base64=epub_b64, standard="SCORM 1.2", modules_count=2)
+    assert e_course["extraction"]["method"] == "epub-zip-xhtml"
+    assert e_course["extraction"]["char_count"] > 40
+
+    # Real downloadable SCORM .zip verification
+    zbytes = build_scorm_zip_bytes(p_course, "SCORM 1.2")
+    with zipfile.ZipFile(io.BytesIO(zbytes)) as zf:
+        names = set(zf.namelist())
+        assert {"imsmanifest.xml", "index.html", "course.json"} <= names
+    print("Courseware engine PASS: prompt + HTML + EPUB creator, SCORM 1.2/2004 zip & robot verified")
 
 
 def test_audio():

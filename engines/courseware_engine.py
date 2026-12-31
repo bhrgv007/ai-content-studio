@@ -1,9 +1,17 @@
-"""Engine 4 · Courseware Engine — rescue levels, SCORM bridge, automated path test robot."""
+"""Engine 4 · Courseware Engine — create LMS-ready courses from prompt or documents (PDF, EPUB, HTML, XML, MD, TXT), export real SCORM zip, rescue legacy Flash, and verify via test robot."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+import base64
+import html
+import io
+import json
+import re
+import zipfile
+import zlib
+from typing import Any, Dict, List, Optional
 
+from .core import now_iso, sha256_text
 
 DEMO_COURSES: List[Dict[str, Any]] = [
     {
@@ -63,26 +71,486 @@ DEMO_QUIZ_ITEMS = [
 ]
 
 
-def run_courseware_robot(standard: str = "SCORM 1.2") -> Dict[str, Any]:
-    """Simulate an automated test robot playing every path of the rescued course
+def _slug(text: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", (text or "course").lower()).strip("-")
+    return s[:48] or "course"
+
+
+def _strip_markup(raw: str) -> str:
+    text = re.sub(r"<script[\s\S]*?</script>", " ", raw, flags=re.I)
+    text = re.sub(r"<style[\s\S]*?</style>", " ", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", "\n", text)
+    text = html.unescape(text)
+    lines = [" ".join(ln.split()) for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def _extract_text_from_epub_bytes(data: bytes) -> str:
+    chunks: List[str] = []
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = [n for n in sorted(zf.namelist()) if n.lower().endswith((".xhtml", ".html", ".htm"))]
+        for name in names[:25]:
+            try:
+                raw = zf.read(name).decode("utf-8", errors="ignore")
+                cleaned = _strip_markup(raw)
+                if len(cleaned) > 30:
+                    chunks.append(cleaned)
+            except Exception:
+                continue
+    return "\n\n".join(chunks)
+
+
+def _extract_text_from_pdf_bytes(data: bytes) -> str:
+    """Lightweight pure-Python PDF text extractor (FlateDecode + Tj/TJ string operators)."""
+    texts: List[str] = []
+    for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, flags=re.S):
+        stream = match.group(1)
+        try:
+            decoded = zlib.decompress(stream)
+        except Exception:
+            decoded = stream
+        # Collect literal strings inside parentheses in text objects
+        for lit in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)", decoded):
+            chunk = lit.group(1)
+            try:
+                s = chunk.decode("latin-1", errors="ignore")
+            except Exception:
+                continue
+            s = re.sub(r"\\([()\\])", r"\1", s)
+            s = " ".join(s.split())
+            if len(s) >= 2 and any(c.isalpha() for c in s):
+                texts.append(s)
+    combined = " ".join(texts)
+    return " ".join(combined.split())
+
+
+def extract_source_text(
+    *,
+    filename: str = "notes.txt",
+    content_text: str = "",
+    content_base64: str = "",
+) -> Dict[str, Any]:
+    """Extract clean readable text from TXT, MD, HTML, XML, EPUB, or PDF."""
+    ext = (filename.rsplit(".", 1)[-1] if "." in filename else "txt").lower()
+    raw_bytes = b""
+    if content_base64:
+        try:
+            if "," in content_base64 and content_base64.startswith("data:"):
+                content_base64 = content_base64.split(",", 1)[1]
+            raw_bytes = base64.b64decode(content_base64)
+        except Exception:
+            raw_bytes = b""
+
+    extracted = ""
+    method = "plain-text"
+
+    if ext == "epub" and raw_bytes:
+        extracted = _extract_text_from_epub_bytes(raw_bytes)
+        method = "epub-zip-xhtml"
+    elif ext == "pdf" and raw_bytes:
+        extracted = _extract_text_from_pdf_bytes(raw_bytes)
+        method = "pdf-flatedecode-text"
+    elif ext in ("html", "htm", "xml"):
+        raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else content_text
+        extracted = _strip_markup(raw)
+        method = f"{ext}-markup-strip"
+    else:
+        extracted = content_text or (raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else "")
+        method = f"{ext}-direct"
+
+    extracted = extracted.strip()
+    return {
+        "filename": filename,
+        "format": ext.upper(),
+        "extraction_method": method,
+        "char_count": len(extracted),
+        "text": extracted,
+    }
+
+
+def _build_quiz_from_sentences(sentences: List[str], topic: str, count: int = 3) -> List[Dict[str, Any]]:
+    """Build deterministic cloze/concept MCQ items from source sentences."""
+    quiz: List[Dict[str, Any]] = []
+    candidates = [s for s in sentences if 40 <= len(s) <= 220]
+    pool_words: List[str] = []
+    for s in candidates:
+        for w in re.findall(r"\b[A-Za-z][A-Za-z-]{4,}\b", s):
+            if w.lower() not in {"which", "where", "there", "these", "those", "about", "after", "before", "their", "through", "between", "because"}:
+                pool_words.append(w)
+
+    used_answers = set()
+    for s in candidates:
+        if len(quiz) >= count:
+            break
+        words = [
+            w for w in re.findall(r"\b[A-Za-z][A-Za-z-]{5,}\b", s)
+            if w.lower() not in {"which", "where", "there", "these", "those", "about", "after", "before", "their", "through", "between", "because"}
+            and w.lower() not in used_answers
+        ]
+        if not words:
+            continue
+        ans = words[0]
+        used_answers.add(ans.lower())
+        prompt = re.sub(rf"\b{re.escape(ans)}\b", "______", s, count=1)
+        distractors = []
+        for pw in pool_words:
+            if pw.lower() != ans.lower() and pw.lower() not in {d.lower() for d in distractors}:
+                distractors.append(pw)
+            if len(distractors) == 2:
+                break
+        while len(distractors) < 2:
+            fallback = f"Unrelated concept {len(distractors) + 1}"
+            distractors.append(fallback)
+        options = sorted([ans] + distractors)
+        quiz.append(
+            {
+                "id": f"q{len(quiz) + 1}",
+                "question": f"Complete the key concept from {topic}: {prompt}",
+                "options": options,
+                "answer": ans,
+                "rationale": f"Directly grounded in source statement: {s}",
+            }
+        )
+
+    # Guarantee at least 3 questions for prompt-based / short sources
+    defaults = [
+        {
+            "question": f"What is the primary learning goal of {topic}?",
+            "options": [f"Apply core principles of {topic}", "Memorize unrelated trivia", "Skip verification checks"],
+            "answer": f"Apply core principles of {topic}",
+        },
+        {
+            "question": f"How should learners demonstrate mastery in {topic}?",
+            "options": ["Complete modules and pass the assessment", "Close the player immediately", "Ignore the summary"],
+            "answer": "Complete modules and pass the assessment",
+        },
+        {
+            "question": f"Which tracking standard confirms completion for {topic}?",
+            "options": ["SCORM / xAPI status packet", "Plain screenshot only", "Manual spreadsheet guess"],
+            "answer": "SCORM / xAPI status packet",
+        },
+    ]
+    while len(quiz) < count:
+        d = defaults[len(quiz) % len(defaults)]
+        quiz.append(
+            {
+                "id": f"q{len(quiz) + 1}",
+                "question": d["question"],
+                "options": d["options"],
+                "answer": d["answer"],
+                "rationale": "Standard LMS readiness mastery check.",
+            }
+        )
+    return quiz
+
+
+def build_ims_manifest(course: Dict[str, Any], standard: str = "SCORM 1.2") -> str:
+    """Generate a valid SCORM 1.2 or SCORM 2004 imsmanifest.xml string."""
+    cid = html.escape(course["id"])
+    title = html.escape(course["title"])
+    if standard == "SCORM 2004":
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<manifest identifier="{cid}" version="1.0"\n'
+            '  xmlns="http://www.imsglobal.org/xsd/imscp_v1p1"\n'
+            '  xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_v1p3">\n'
+            '  <metadata><schema>ADL SCORM</schema><schemaversion>2004 4th Edition</schemaversion></metadata>\n'
+            f'  <organizations default="org_{cid}">\n'
+            f'    <organization identifier="org_{cid}">\n'
+            f'      <title>{title}</title>\n'
+            f'      <item identifier="item_1" identifierref="res_1"><title>{title}</title></item>\n'
+            '    </organization>\n'
+            '  </organizations>\n'
+            '  <resources>\n'
+            '    <resource identifier="res_1" type="webcontent" adlcp:scormType="sco" href="index.html">\n'
+            '      <file href="index.html" /><file href="course.json" />\n'
+            '    </resource>\n'
+            '  </resources>\n'
+            '</manifest>'
+        )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<manifest identifier="{cid}" version="1.0"\n'
+        '  xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"\n'
+        '  xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">\n'
+        '  <metadata><schema>ADL SCORM</schema><schemaversion>1.2</schemaversion></metadata>\n'
+        f'  <organizations default="org_{cid}">\n'
+        f'    <organization identifier="org_{cid}">\n'
+        f'      <title>{title}</title>\n'
+        f'      <item identifier="item_1" identifierref="res_1"><title>{title}</title></item>\n'
+        '    </organization>\n'
+        '  </organizations>\n'
+        '  <resources>\n'
+        '    <resource identifier="res_1" type="webcontent" adlcp:scormtype="sco" href="index.html">\n'
+        '      <file href="index.html" /><file href="course.json" />\n'
+        '    </resource>\n'
+        '  </resources>\n'
+        '</manifest>'
+    )
+
+
+def create_course(
+    *,
+    mode: str = "prompt",
+    prompt: str = "",
+    filename: str = "notes.txt",
+    content_text: str = "",
+    content_base64: str = "",
+    standard: str = "SCORM 1.2",
+    level: str = "intermediate",
+    modules_count: int = 3,
+) -> Dict[str, Any]:
+    """Create a complete LMS-ready course from a prompt OR from PDF/EPUB/HTML/XML/MD/TXT."""
+    modules_count = max(2, min(6, int(modules_count or 3)))
+    extraction_meta: Optional[Dict[str, Any]] = None
+
+    if mode == "file":
+        extraction_meta = extract_source_text(
+            filename=filename,
+            content_text=content_text,
+            content_base64=content_base64,
+        )
+        source_text = extraction_meta["text"]
+        if not source_text:
+            raise ValueError(
+                f"No extractable text found in {filename}. If this PDF is scanned images, run OCR first or paste extracted text."
+            )
+        base_title = filename.rsplit(".", 1)[0].replace("-", " ").replace("_", " ").strip().title()
+        topic = base_title or "Uploaded Document Course"
+        source_label = f"{extraction_meta['format']} ({extraction_meta['extraction_method']})"
+    else:
+        source_text = (prompt or "").strip()
+        if not source_text:
+            raise ValueError("Provide a course prompt or upload a document.")
+        topic = source_text.split(".")[0].strip()
+        if len(topic) > 72:
+            topic = topic[:72].rsplit(" ", 1)[0]
+        source_label = f"Prompt ({level})"
+
+    # Split text into sentences / chunks for structured modules
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", source_text) if len(s.strip()) >= 12]
+    if not sentences:
+        sentences = [source_text]
+
+    modules: List[Dict[str, Any]] = []
+    if mode == "file" and len(sentences) >= modules_count:
+        chunk_size = max(1, (len(sentences) + modules_count - 1) // modules_count)
+        for i in range(modules_count):
+            chunk = sentences[i * chunk_size : (i + 1) * chunk_size]
+            if not chunk:
+                break
+            title_hint = chunk[0].split(":")[0][:48].strip()
+            modules.append(
+                {
+                    "id": f"m{i + 1}",
+                    "title": f"Module {i + 1}: {title_hint}",
+                    "duration_min": max(4, len(chunk) * 2),
+                    "summary": " ".join(chunk[:2]),
+                    "key_points": [c[:180] for c in chunk[:4]],
+                }
+            )
+    else:
+        templates = [
+            ("Foundations and Context", f"Introduces the core vocabulary, scope, and purpose of {topic}."),
+            ("Core Concepts and Workflow", f"Walks through the primary rules, structure, and practical steps for {topic}."),
+            ("Applied Practice", f"Guides learners through realistic scenarios and decision checks in {topic}."),
+            ("Quality Check and Edge Cases", f"Covers common mistakes, verification habits, and safe fallbacks for {topic}."),
+            ("Assessment and Review", f"Summarizes takeaways and prepares learners for the scored mastery check."),
+            ("Next Steps and Reference", f"Connects {topic} to further reading and workplace handoff."),
+        ]
+        for i in range(modules_count):
+            m_title, m_desc = templates[i % len(templates)]
+            modules.append(
+                {
+                    "id": f"m{i + 1}",
+                    "title": f"Module {i + 1}: {m_title}",
+                    "duration_min": 8 + i * 2,
+                    "summary": m_desc,
+                    "key_points": [
+                        f"Understand key terminology for {m_title.lower()}",
+                        f"Apply {topic} rules accurately",
+                        "Verify understanding before moving forward",
+                    ],
+                }
+            )
+
+    quiz = _build_quiz_from_sentences(sentences, topic, count=3)
+    cid = f"cw-{_slug(topic)}-{sha256_text(source_text)[:6]}"
+    course: Dict[str, Any] = {
+        "id": cid,
+        "title": topic,
+        "source_label": source_label,
+        "source_fingerprint": sha256_text(source_text),
+        "level": level,
+        "standard": standard,
+        "created_at": now_iso(),
+        "passing_score": 60,
+        "accessibility": "WCAG 2.1 AA ready (keyboard navigation, semantic headings, aria-live feedback)",
+        "objectives": [
+            f"Explain the core concepts covered in {topic}.",
+            f"Apply structured decision steps from {source_label}.",
+            "Pass the scored LMS mastery quiz at 60% or higher.",
+        ],
+        "modules": modules,
+        "quiz": quiz,
+        "total_duration_min": sum(m["duration_min"] for m in modules) + 5,
+    }
+    if extraction_meta:
+        course["extraction"] = {
+            "filename": extraction_meta["filename"],
+            "format": extraction_meta["format"],
+            "method": extraction_meta["extraction_method"],
+            "char_count": extraction_meta["char_count"],
+        }
+
+    course["manifest_xml"] = build_ims_manifest(course, standard)
+    course["robot"] = run_courseware_robot(standard, quiz=quiz, course_id=cid)
+    return course
+
+
+def build_scorm_player_html(course: Dict[str, Any], standard: str = "SCORM 1.2") -> str:
+    """Build a self-contained LMS-ready HTML5 player with SCORM 1.2 / 2004 tracking bridge."""
+    course_json = json.dumps(course, ensure_ascii=False).replace("</", "<\\/")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{html.escape(course['title'])}</title>
+  <style>
+    body {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0; background: #f2f4f7; color: #1b2230; line-height: 1.5; }}
+    .wrap {{ max-width: 820px; margin: 0 auto; padding: 24px; }}
+    .card {{ background: #fff; border: 2px solid #1b2230; padding: 20px; margin-bottom: 16px; }}
+    .btn {{ background: #335cff; color: #fff; border: 2px solid #335cff; padding: 10px 16px; font: 800 14px/1 inherit; cursor: pointer; }}
+    .btn-ghost {{ background: #fff; color: #1b2230; border-color: #1b2230; }}
+    label {{ display: block; margin: 6px 0; cursor: pointer; }}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="card">
+      <h1>{html.escape(course['title'])}</h1>
+      <p>Standard: {html.escape(standard)} | Passing score: {course.get('passing_score', 60)}%</p>
+    </header>
+    <section id="modules"></section>
+    <section class="card" id="quiz-section">
+      <h2>Mastery Quiz</h2>
+      <form id="quiz-form"></form>
+      <p id="result" aria-live="polite"></p>
+    </section>
+  </main>
+  <script>
+    const COURSE = {course_json};
+    const STD = {json.dumps(standard)};
+    function sendLMS(score, status) {{
+      const api12 = window.API || (window.parent && window.parent.API);
+      const api2004 = window.API_1484_11 || (window.parent && window.parent.API_1484_11);
+      if (STD === "SCORM 1.2" && api12) {{
+        api12.LMSInitialize("");
+        api12.LMSSetValue("cmi.core.score.raw", String(score));
+        api12.LMSSetValue("cmi.core.lesson_status", status);
+        api12.LMSCommit("");
+      }} else if (api2004) {{
+        api2004.Initialize("");
+        api2004.SetValue("cmi.score.scaled", String(score / 100));
+        api2004.SetValue("cmi.completion_status", "completed");
+        api2004.SetValue("cmi.success_status", status);
+        api2004.Commit("");
+      }}
+    }}
+    const mods = document.getElementById("modules");
+    COURSE.modules.forEach((m) => {{
+      const el = document.createElement("article");
+      el.className = "card";
+      el.innerHTML = "<h2>" + m.title + "</h2><p>" + m.summary + "</p><ul>" + m.key_points.map(k => "<li>" + k + "</li>").join("") + "</ul>";
+      mods.appendChild(el);
+    }});
+    const form = document.getElementById("quiz-form");
+    COURSE.quiz.forEach((q, idx) => {{
+      const fs = document.createElement("fieldset");
+      fs.style.border = "1px solid #cbd2df";
+      fs.style.marginBottom = "12px";
+      fs.innerHTML = "<legend>" + (idx + 1) + ". " + q.question + "</legend>" +
+        q.options.map(o => '<label><input type="radio" name="q' + idx + '" value="' + o.replace(/"/g, '&quot;') + '" required /> ' + o + '</label>').join("");
+      form.appendChild(fs);
+    }});
+    const btn = document.createElement("button");
+    btn.className = "btn";
+    btn.type = "submit";
+    btn.textContent = "Submit and report to LMS";
+    form.appendChild(btn);
+    form.addEventListener("submit", (e) => {{
+      e.preventDefault();
+      let correct = 0;
+      COURSE.quiz.forEach((q, idx) => {{
+        const checked = form.querySelector('input[name="q' + idx + '"]:checked');
+        if (checked && checked.value === q.answer) correct++;
+      }});
+      const score = Math.round((correct / COURSE.quiz.length) * 100);
+      const status = score >= (COURSE.passing_score || 60) ? "passed" : "failed";
+      sendLMS(score, status);
+      document.getElementById("result").textContent = "Score: " + score + "% (" + status + "). Reported via " + STD + ".";
+    }});
+  </script>
+</body>
+</html>"""
+
+
+def build_scorm_zip_bytes(course: Dict[str, Any], standard: Optional[str] = None) -> bytes:
+    """Package a generated course into a real LMS-uploadable SCORM .zip archive."""
+    std = standard or course.get("standard") or "SCORM 1.2"
+    manifest = build_ims_manifest(course, std)
+    player_html = build_scorm_player_html(course, std)
+    clean_course = {k: v for k, v in course.items() if k != "manifest_xml"}
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("imsmanifest.xml", manifest)
+        zf.writestr("index.html", player_html)
+        zf.writestr("course.json", json.dumps(clean_course, ensure_ascii=False, indent=2))
+    return buf.getvalue()
+
+
+def run_courseware_robot(
+    standard: str = "SCORM 1.2",
+    quiz: Optional[List[Dict[str, Any]]] = None,
+    course_id: str = "cw-cardiac-101",
+) -> Dict[str, Any]:
+    """Simulate an automated test robot playing every path of a course quiz
     and asserting the LMS receives the exact score and completion status.
     """
+    items = quiz or DEMO_QUIZ_ITEMS
+    total = max(1, len(items))
+
+    def wrong_option(q: Dict[str, Any]) -> str:
+        for o in q["options"]:
+            if o != q["answer"]:
+                return o
+        return "incorrect"
+
+    mixed_answers = [
+        items[i]["answer"] if i < max(1, total - 1) else wrong_option(items[i])
+        for i in range(len(items))
+    ]
+    mixed_correct = sum(1 for a, q in zip(mixed_answers, items) if a == q["answer"])
+    mixed_score = round((mixed_correct / total) * 100)
+
     paths = [
         {
             "path": "All correct",
-            "answers": [q["answer"] for q in DEMO_QUIZ_ITEMS],
+            "answers": [q["answer"] for q in items],
             "expected_score": 100,
             "expected_status": "passed",
         },
         {
-            "path": "Mixed (2/3)",
-            "answers": [DEMO_QUIZ_ITEMS[0]["answer"], DEMO_QUIZ_ITEMS[1]["answer"], "Aorta"],
-            "expected_score": 67,
-            "expected_status": "passed",
+            "path": f"Mixed ({mixed_correct}/{total})",
+            "answers": mixed_answers,
+            "expected_score": mixed_score,
+            "expected_status": "passed" if mixed_score >= 60 else "failed",
         },
         {
-            "path": "All wrong (0/3)",
-            "answers": ["Tricuspid valve", "Right atrium", "Aorta"],
+            "path": f"All wrong (0/{total})",
+            "answers": [wrong_option(q) for q in items],
             "expected_score": 0,
             "expected_status": "failed",
         },
@@ -90,8 +558,8 @@ def run_courseware_robot(standard: str = "SCORM 1.2") -> Dict[str, Any]:
 
     results = []
     for p in paths:
-        correct = sum(1 for a, q in zip(p["answers"], DEMO_QUIZ_ITEMS) if a == q["answer"])
-        score = round((correct / len(DEMO_QUIZ_ITEMS)) * 100)
+        correct = sum(1 for a, q in zip(p["answers"], items) if a == q["answer"])
+        score = round((correct / total) * 100)
         lms_status = "passed" if score >= 60 else "failed"
         lms_packet = (
             {
@@ -120,7 +588,7 @@ def run_courseware_robot(standard: str = "SCORM 1.2") -> Dict[str, Any]:
 
     return {
         "standard": standard,
-        "course_id": "cw-cardiac-101",
+        "course_id": course_id,
         "paths_tested": len(results),
         "paths_passed": sum(1 for r in results if r["verified"]),
         "unreachable_screens": 0,
