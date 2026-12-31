@@ -1191,6 +1191,21 @@
     URL.revokeObjectURL(a.href);
   });
 
+  $("#qa-web-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const content = $("#qa-web-input").value.trim();
+    if (!content) { $("#qa-web-status").textContent = "Paste HTML or web content to audit."; return; }
+    const res = await api("/api/qa/web-audit", { method: "POST", body: JSON.stringify({ content }) });
+    $("#qa-health").textContent = `${res.health_score}/100`;
+    $("#qa-open").textContent = res.count;
+    $("#qa-web-status").textContent = res.count === 0 ? "Clean: 0 web QA issues found." : `Found ${res.count} issue(s) listed in Defect board above.`;
+    const tbody = $("#qa-defect-rows");
+    tbody.innerHTML = res.defects.length
+      ? res.defects.map((d) => `<tr><td><span class="tag ${d.severity === "critical" ? "tag--critical" : d.severity === "major" ? "tag--major" : ""}">${esc(d.severity)}</span></td><td>${esc(d.check)}</td><td>${esc(d.origin)}</td><td><strong>${esc(d.message)}</strong><br/><span class="mono-small">${esc(JSON.stringify(d.evidence))}</span></td><td>open</td><td>Review</td></tr>`).join("")
+      : '<tr><td colspan="6">0 defects found. Web content passed all checks.</td></tr>';
+    loadOverview();
+  });
+
   $("#qa-custom-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const srcText = $("#qa-src-text").value.trim();

@@ -306,14 +306,49 @@ if __name__ == "__main__":
     assert bad_v["valid"] is False and any(e["code"] == "dangling-rid" for e in bad_v["errors"])
     print("JATS ENGINE PASS (DOCX extraction + XML validation + dangling-rid catch + low-conf flagging)")
 
-    # Universal bidirectional binary round-trips: DOCX, PPTX, EPUB, PDF
-    from engines.universal_writers import build_docx_bytes, build_epub_bytes, build_pdf_bytes, build_pptx_bytes
-    for ext, writer in [("docx", build_docx_bytes), ("pptx", build_pptx_bytes), ("epub", build_epub_bytes), ("pdf", build_pdf_bytes)]:
+    # Universal bidirectional binary round-trips: DOCX, PPTX, EPUB, PDF, JSON, CSV, RST, TEX, RTF
+    from engines.universal_writers import (
+        build_csv_bytes,
+        build_docx_bytes,
+        build_epub_bytes,
+        build_json_bytes,
+        build_pdf_bytes,
+        build_pptx_bytes,
+        build_rst_bytes,
+        build_rtf_bytes,
+        build_tex_bytes,
+    )
+    for ext, writer in [
+        ("docx", build_docx_bytes),
+        ("pptx", build_pptx_bytes),
+        ("epub", build_epub_bytes),
+        ("pdf", build_pdf_bytes),
+        ("json", build_json_bytes),
+        ("csv", build_csv_bytes),
+        ("rst", build_rst_bytes),
+        ("tex", build_tex_bytes),
+        ("rtf", build_rtf_bytes),
+    ]:
         blob = writer(SAMPLE_BOOK)
         b64 = base64.b64encode(blob).decode("ascii")
         rt = extract_raw_text(filename=f"roundtrip.{ext}", content_base64=b64)
         assert rt["char_count"] > 100 and "mitral" in rt["text"].lower(), f"Round-trip failed for {ext}: {rt['char_count']}"
-    print("UNIVERSAL ROUND-TRIP PASS (DOCX <-> PPTX <-> EPUB <-> PDF <-> HTML <-> XML <-> MD <-> TXT)")
+    print("UNIVERSAL 13-FORMAT ROUND-TRIP PASS (DOCX/PPTX/EPUB/PDF/JSON/CSV/RST/TEX/RTF + HTML/XML/MD/TXT)")
+
+    # Web & publishing content QA audit
+    from engines.qa_engine import audit_web_content_qa
+    web_res = audit_web_content_qa(
+        '<html><body><h1>One</h1><h1>Two</h1><h3>Skip</h3>'
+        '<div id="x"></div><div id="x"></div>'
+        '<a href="">Empty</a><a href="http://insecure.example">HTTP</a>'
+        '<img src="a.png" /><img src="b.png" alt="image" />'
+        '<table><tr><td>no header</td></tr></table>'
+        '<p>Lorem ipsum â€™ TODO: fix</p></body></html>'
+    )
+    found_checks = {d["check"] for d in web_res["defects"]}
+    for must in ("missing-lang", "missing-title", "duplicate-id", "empty-link", "insecure-http-link", "missing-alt-text", "placeholder-alt-text", "multiple-h1", "heading-order-skip", "table-missing-header", "encoding-mojibake", "draft-placeholder"):
+        assert must in found_checks, f"Web QA missed check: {must}"
+    print(f"WEB QA AUDIT PASS ({len(found_checks)} distinct issue types caught)")
 
     print("ADVANCED CORE CHECKS PASSED (QA align/rules, Conversion fidelity/CSV, xAPI, Audio timings, Ask Quiz-Me)")
     print("ALL ENGINE TESTS PASSED")

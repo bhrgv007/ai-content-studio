@@ -92,7 +92,7 @@
         <form id="book-load-form" class="cw-options">
           <div>
             <label class="field-label" for="book-file">Upload any content file</label>
-            <input id="book-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt" />
+            <input id="book-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
           </div>
           <div class="cw-submit-cell">
             <button type="submit" class="btn btn--primary">Load into studio</button>
@@ -274,6 +274,18 @@
         <div class="cw-options">
           <button type="submit" class="btn btn--primary">Compare custom pair</button>
           <span class="mono-small" id="qa-custom-status" aria-live="polite"></span>
+        </div>
+      </form>
+      <div class="section-head">
+        <h2>Web and publishing content QA audit</h2>
+        <span class="hint">Catches missing lang/title/meta, duplicate IDs, empty or http:// links, bad alt text, heading skips, multiple h1s, tables without th, mojibake, and draft placeholders</span>
+      </div>
+      <form id="qa-web-form" class="box cw-form">
+        <label class="field-label" for="qa-web-input">Paste HTML, EPUB XHTML, or web content to audit</label>
+        <textarea id="qa-web-input" class="input cw-textarea" rows="3" placeholder="Paste any web page HTML or chapter text…"></textarea>
+        <div class="cw-options">
+          <button type="submit" class="btn btn--primary">Run web QA audit</button>
+          <span class="mono-small" id="qa-web-status" aria-live="polite"></span>
         </div>
       </form>
     </section>
@@ -462,6 +474,11 @@
             <option value="XML">XML (JATS)</option>
             <option value="MD">Markdown</option>
             <option value="TXT">Plain text</option>
+            <option value="JSON">JSON (Book Model)</option>
+            <option value="CSV">CSV (Rows)</option>
+            <option value="RST">RST (reStructuredText)</option>
+            <option value="TEX">LaTeX (.tex)</option>
+            <option value="RTF">RTF</option>
           </select>
           <button class="btn" id="btn-conv-preflight">Run pre-flight</button>
           <button class="btn btn--primary" id="btn-conv-run">Convert now</button>
@@ -489,7 +506,7 @@
       <div class="box cw-output" id="jats-dropzone">
         <p class="mono-small">Drag and drop a raw .docx manuscript here (or pick .docx, .md, .txt, .pdf, .html). Tags authors, affiliations, sections, tables, and references into validated JATS 1.3 XML and highlights low-confidence tags (&lt; 75%) for review.</p>
         <div class="cw-options" style="margin-top:var(--space-xs)">
-          <input id="jats-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt" />
+          <input id="jats-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
           <button type="button" class="btn btn--primary" id="btn-jats-run">Tag &amp; validate JATS XML</button>
           <button type="button" class="btn" id="btn-jats-download" disabled>Download .xml</button>
           <span class="mono-small" id="jats-status" aria-live="polite"></span>
@@ -584,7 +601,7 @@
 
           <div id="cw-file-pane" hidden>
             <label class="field-label" for="cw-file">Upload PDF, EPUB, HTML, XML, MD, or TXT</label>
-            <input id="cw-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt" />
+            <input id="cw-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
             <label class="field-label" for="cw-paste">Or paste source text directly</label>
             <textarea id="cw-paste" class="input cw-textarea" rows="3" placeholder="Paste chapter text if you prefer not to upload a file"></textarea>
           </div>
@@ -630,7 +647,7 @@
           <div class="split-2">
             <div>
               <label class="field-label" for="sim-file">Upload PDF, PPTX, EPUB, HTML, MD, or TXT</label>
-              <input id="sim-file" class="input" type="file" accept=".pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt" />
+              <input id="sim-file" class="input" type="file" accept=".pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.docx,.json,.csv,.rst,.tex,.latex,.rtf" />
             </div>
             <div>
               <label class="field-label" for="sim-style">Scenario style</label>
@@ -800,16 +817,9 @@
       </div>
 
       <form id="ask-form" class="ask-bar">
-        <input id="ask-input" class="input ask-bar__input" type="text" placeholder="Ask about Chapter 9 (e.g. Why does blood flow only one way?)" required />
+        <input id="ask-input" class="input ask-bar__input" type="text" placeholder="Ask any question about your loaded content" required />
         <button class="btn btn--primary" type="submit">Ask book</button>
       </form>
-
-      <div class="preset-row">
-        <button class="btn btn--small" data-q="Why does blood flow only one way through the heart?">One-way flow</button>
-        <button class="btn btn--small" data-q="How thick is the left ventricle wall?">Left ventricle wall</button>
-        <button class="btn btn--small" data-q="How do coronary artery stents work during surgery?">Out of book test</button>
-        <button class="btn btn--small" data-q="I have chest pain what medicine should I take?">Safety refusal test</button>
-      </div>
 
       <div id="ask-answer" class="box ask-answer">
         <p>Ask a question to see grounded citations, figure highlight links, or an honest refusal.</p>

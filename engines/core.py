@@ -222,6 +222,41 @@ def extract_raw_text(
     elif ext == "pdf" and raw_bytes:
         text = extract_text_from_pdf_bytes(raw_bytes)
         method = "pdf-flatedecode-text"
+    elif ext == "json":
+        import json as _json
+        raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else content_text
+        try:
+            obj = _json.loads(raw)
+            if isinstance(obj, dict) and isinstance(obj.get("blocks"), list):
+                text = "\n\n".join(str(b.get("text", "")) for b in obj["blocks"] if b.get("text"))
+            else:
+                text = _json.dumps(obj, ensure_ascii=False, indent=2)
+        except Exception:
+            text = raw
+        method = "json-parse"
+    elif ext == "csv":
+        import csv as _csv
+        raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else content_text
+        rows = list(_csv.reader(io.StringIO(raw)))
+        text = "\n".join(" | ".join(r) for r in rows if any(c.strip() for c in r))
+        method = "csv-rows"
+    elif ext in ("tex", "latex"):
+        raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else content_text
+        cleaned = re.sub(r"%.*", " ", raw)
+        cleaned = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?", " ", cleaned)
+        cleaned = cleaned.replace("{", " ").replace("}", " ")
+        text = "\n".join(" ".join(ln.split()) for ln in cleaned.splitlines() if ln.strip())
+        method = "latex-strip"
+    elif ext == "rst":
+        raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else content_text
+        cleaned = re.sub(r"^[=\-~^\"`#*+]{3,}\s*$", "", raw, flags=re.M)
+        text = "\n".join(ln.strip() for ln in cleaned.splitlines() if ln.strip())
+        method = "rst-strip"
+    elif ext == "rtf":
+        raw = raw_bytes.decode("latin-1", errors="ignore") if raw_bytes else content_text
+        cleaned = re.sub(r"\\[a-z]+\d*\s?|[{}\\]", " ", raw)
+        text = " ".join(cleaned.split())
+        method = "rtf-strip"
     elif ext in ("html", "htm", "xml"):
         raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else content_text
         text = strip_markup(raw)

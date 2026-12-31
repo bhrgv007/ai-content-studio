@@ -46,7 +46,17 @@ from engines.ask_engine import ask_book, generate_quiz_me, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
 from engines.llm_adapter import chat_json, test_connection as test_llm_connection
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
-from engines.universal_writers import build_docx_bytes, build_epub_bytes, build_pdf_bytes, build_pptx_bytes
+from engines.universal_writers import (
+    build_csv_bytes,
+    build_docx_bytes,
+    build_epub_bytes,
+    build_json_bytes,
+    build_pdf_bytes,
+    build_pptx_bytes,
+    build_rst_bytes,
+    build_rtf_bytes,
+    build_tex_bytes,
+)
 from engines.jats_engine import tag_manuscript_to_jats
 from engines.core import (
     SAMPLE_BOOK,
@@ -65,7 +75,7 @@ from engines.courseware_engine import (
     run_courseware_robot,
 )
 from engines.figure_engine import build_figure_package, classify_ocr_items
-from engines.qa_engine import compare_books, run_planted_error_self_test
+from engines.qa_engine import audit_web_content_qa, compare_books, run_planted_error_self_test
 
 _RESOLVED_FPS: set[str] = set()
 _ACTIVITY_LOG = [
@@ -300,6 +310,12 @@ class handler(BaseHTTPRequestHandler):
                 _ACTIVITY_LOG.insert(0, make_activity("editor", "core", "load_book", f"Loaded '{book['title']}' ({len(book['blocks'])} blocks, {book['fingerprint']})."))
                 self._send_json(200, {"book": book, "extraction": {"format": extracted["format"], "method": extracted["extraction_method"], "chars": extracted["char_count"]}})
 
+            elif path == "/api/qa/web-audit":
+                raw_content = str(body.get("content", ""))
+                res = audit_web_content_qa(raw_content)
+                _ACTIVITY_LOG.insert(0, make_activity("qa-engine", "qa", "web_audit", f"Audited web content: {res['count']} issue(s), health {res['health_score']}/100."))
+                self._send_json(200, res)
+
             elif path == "/api/qa/compare":
                 run_std = bool(body.get("standards", True))
                 resolved = set(body.get("resolved_fingerprints", _RESOLVED_FPS))
@@ -368,6 +384,16 @@ class handler(BaseHTTPRequestHandler):
                     raw, mime, ext = build_epub_bytes(active), "application/epub+zip", "epub"
                 elif fmt == "PDF":
                     raw, mime, ext = build_pdf_bytes(active), "application/pdf", "pdf"
+                elif fmt == "JSON":
+                    raw, mime, ext = build_json_bytes(active), "application/json; charset=utf-8", "json"
+                elif fmt == "CSV":
+                    raw, mime, ext = build_csv_bytes(active), "text/csv; charset=utf-8", "csv"
+                elif fmt == "RST":
+                    raw, mime, ext = build_rst_bytes(active), "text/plain; charset=utf-8", "rst"
+                elif fmt in ("TEX", "LATEX"):
+                    raw, mime, ext = build_tex_bytes(active), "text/x-tex; charset=utf-8", "tex"
+                elif fmt == "RTF":
+                    raw, mime, ext = build_rtf_bytes(active), "application/rtf", "rtf"
                 else:
                     conv = convert_book(active, fmt)
                     ext_map = {"HTML": "html", "XML": "xml", "MD": "md", "TXT": "txt"}

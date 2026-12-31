@@ -11,6 +11,83 @@ from .core import SAMPLE_BOOK, compute_book_fingerprint, compute_word_diff, make
 _NUM_RE = re.compile(r"\b\d+(?:\.\d+)?\b")
 
 
+def audit_web_content_qa(raw_content: str) -> Dict[str, Any]:
+    """Audit web/HTML/EPUB/text content for common production QA issues:
+    - Missing <title>, missing lang, missing meta description
+    - Duplicate IDs, empty/hash/insecure links
+    - Missing or placeholder alt text
+    - Skipped heading levels, multiple <h1> tags
+    - Tables without <th> headers
+    - Mojibake encoding corruption & draft leftovers (TODO/FIXME/Lorem ipsum)
+    """
+    src = raw_content or ""
+    defects: List[Dict[str, Any]] = []
+
+    if re.search(r"<html\b", src, flags=re.I) and not re.search(r"<html\b[^>]*\blang=", src, flags=re.I):
+        defects.append(make_defect(engine="qa", check="missing-lang", severity="major", found_by="code", origin="breaks-a-standard", message="Root <html> is missing lang attribute.", evidence={"element": "<html>"}))
+    if re.search(r"<html\b", src, flags=re.I) and not re.search(r"<title\b", src, flags=re.I):
+        defects.append(make_defect(engine="qa", check="missing-title", severity="major", found_by="code", origin="breaks-a-standard", message="Document is missing <title>.", evidence={"field": "title"}))
+    if re.search(r"<html\b", src, flags=re.I) and not re.search(r'name=["\']description["\']', src, flags=re.I):
+        defects.append(make_defect(engine="qa", check="missing-meta-description", severity="minor", found_by="code", origin="breaks-a-standard", message="Missing meta description for search/preview.", evidence={"field": "meta[name=description]"}))
+
+    # Duplicate IDs
+    ids = re.findall(r'\bid=["\']([^"\']+)["\']', src, flags=re.I)
+    seen, dups = set(), set()
+    for eid in ids:
+        if eid in seen:
+            dups.add(eid)
+        seen.add(eid)
+    if dups:
+        defects.append(make_defect(engine="qa", check="duplicate-id", severity="critical", found_by="code", origin="breaks-a-standard", message=f"Duplicate id attributes found: {sorted(dups)}.", evidence={"duplicate_ids": sorted(dups)}))
+
+    # Broken, empty, or insecure links
+    for href in re.findall(r'\bhref=["\']([^"\']*)["\']', src, flags=re.I):
+        if href.strip() in ("", "#"):
+            defects.append(make_defect(engine="qa", check="empty-link", severity="major", found_by="code", message="Link has empty or placeholder '#' href.", evidence={"href": href}))
+        elif href.startswith("http://") and "localhost" not in href and "127.0.0.1" not in href:
+            defects.append(make_defect(engine="qa", check="insecure-http-link", severity="minor", found_by="code", message=f"Insecure http:// link detected: {href[:60]}.", evidence={"href": href}))
+
+    # Images: missing or placeholder alt text
+    bad_alts = {"image", "img", "photo", "picture", "graphic", "placeholder", ""}
+    for attrs in re.findall(r"<img\b([^>]*)/?>", src, flags=re.I):
+        m = re.search(r'\balt=["\']([^"\']*)["\']', attrs, flags=re.I)
+        if m is None:
+            defects.append(make_defect(engine="qa", check="missing-alt-text", severity="critical", found_by="code", origin="breaks-a-standard", message="Image is missing alt attribute.", evidence={"img": attrs.strip()[:80]}))
+        elif m.group(1).strip().lower() in bad_alts:
+            defects.append(make_defect(engine="qa", check="placeholder-alt-text", severity="major", found_by="code", origin="breaks-a-standard", message=f"Image uses low-quality/placeholder alt text '{m.group(1)}'.", evidence={"alt": m.group(1)}))
+
+    # Heading hierarchy checks
+    levels = [int(x) for x in re.findall(r"<h([1-6])\b", src, flags=re.I)]
+    if levels.count(1) > 1:
+        defects.append(make_defect(engine="qa", check="multiple-h1", severity="major", found_by="code", origin="breaks-a-standard", message=f"Found {levels.count(1)} <h1> headings (expected at most 1).", evidence={"h1_count": levels.count(1)}))
+    for i in range(1, len(levels)):
+        if levels[i] > levels[i - 1] + 1:
+            defects.append(make_defect(engine="qa", check="heading-order-skip", severity="major", found_by="code", origin="breaks-a-standard", message=f"Heading skipped from <h{levels[i-1]}> to <h{levels[i]}>.", evidence={"from": levels[i - 1], "to": levels[i]}))
+
+    # Tables missing <th>
+    for tbl in re.findall(r"<table\b[^>]*>([\s\S]*?)</table>", src, flags=re.I):
+        if "<th" not in tbl.lower():
+            defects.append(make_defect(engine="qa", check="table-missing-header", severity="major", found_by="code", origin="breaks-a-standard", message="Table has no <th> header cells.", evidence={"sample": tbl[:80]}))
+
+    # Mojibake / encoding corruption
+    for bad in ("â€™", "â€œ", "â€\x9d", "Ã©", "\ufffd"):
+        if bad in src:
+            defects.append(make_defect(engine="qa", check="encoding-mojibake", severity="critical", found_by="code", message=f"Encoding corruption marker '{bad}' found in text.", evidence={"marker": bad}))
+
+    # Leftover draft markers
+    for marker in ("lorem ipsum", "todo:", "fixme:", "tbd"):
+        if marker in src.lower():
+            defects.append(make_defect(engine="qa", check="draft-placeholder", severity="major", found_by="code", message=f"Draft placeholder '{marker}' left in content.", evidence={"marker": marker}))
+
+    penalty = sum(18 if d["severity"] == "critical" else 8 if d["severity"] == "major" else 2 for d in defects)
+    return {
+        "defects": defects,
+        "count": len(defects),
+        "health_score": max(0, 100 - penalty),
+        "verdict": "pass" if len(defects) == 0 else "needs_review",
+    }
+
+
 def suggest_standing_rules(resolved_checks: List[str], threshold: int = 3) -> List[Dict[str, Any]]:
     """Learning from decisions: propose standing publisher rules when the same check is resolved repeatedly."""
     counts: Dict[str, int] = {}

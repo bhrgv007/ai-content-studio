@@ -181,3 +181,55 @@ def build_pdf_bytes(book: Dict[str, Any]) -> bytes:
         out.extend(f"{off:010d} 00000 n \n".encode("ascii"))
     out.extend(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii"))
     return bytes(out)
+
+
+def build_json_bytes(book: Dict[str, Any]) -> bytes:
+    import json
+    return json.dumps(book, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def build_csv_bytes(book: Dict[str, Any]) -> bytes:
+    import csv
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "type", "page", "text"])
+    for b in book.get("blocks", []):
+        writer.writerow([b.get("id", ""), b.get("type", ""), b.get("page", ""), b.get("text", "")])
+    return buf.getvalue().encode("utf-8")
+
+
+def build_rst_bytes(book: Dict[str, Any]) -> bytes:
+    parts = [str(book.get("title", "Document")), "=" * len(str(book.get("title", "Document"))), ""]
+    for b in book.get("blocks", []):
+        txt = str(b.get("text", "")).strip()
+        if b["type"] == "heading":
+            parts.extend([txt, "-" * max(3, len(txt)), ""])
+        else:
+            parts.extend([txt, ""])
+    return "\n".join(parts).encode("utf-8")
+
+
+def build_tex_bytes(book: Dict[str, Any]) -> bytes:
+    def tex_esc(s: str) -> str:
+        return s.replace("\\", r"\textbackslash ").replace("&", r"\&").replace("%", r"\%").replace("$", r"\$").replace("#", r"\#").replace("_", r"\_")
+
+    lines = [r"\documentclass{article}", r"\begin{document}", rf"\title{{{tex_esc(str(book.get('title', 'Document')))}}}", r"\maketitle"]
+    for b in book.get("blocks", []):
+        txt = tex_esc(str(b.get("text", "")).strip())
+        if b["type"] == "heading":
+            lines.append(rf"\section{{{txt}}}")
+        else:
+            lines.append(txt + "\n")
+    lines.append(r"\end{document}")
+    return "\n".join(lines).encode("utf-8")
+
+
+def build_rtf_bytes(book: Dict[str, Any]) -> bytes:
+    def rtf_esc(s: str) -> str:
+        return s.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+
+    parts = [r"{\rtf1\ansi\deff0 "]
+    for b in book.get("blocks", []):
+        parts.append(rtf_esc(str(b.get("text", "")).strip()) + r"\par ")
+    parts.append("}")
+    return "".join(parts).encode("latin-1", "replace")
