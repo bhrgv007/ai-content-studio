@@ -1088,14 +1088,21 @@
 
   $("#btn-conv-preflight").addEventListener("click", runPreflight);
   $("#btn-conv-run").addEventListener("click", runConvert);
-  $("#btn-conv-download").addEventListener("click", () => {
-    if (!state.lastConverted) return;
-    const extMap = { EPUB: "opf", HTML: "html", XML: "xml", MD: "md", TXT: "txt" };
-    const ext = extMap[state.lastConverted.target_format] || "txt";
-    const blob = new Blob([state.lastConverted.content], { type: "text/plain;charset=utf-8" });
+  $("#btn-conv-download").addEventListener("click", async () => {
+    const target = $("#conv-target").value;
+    const body = { target };
+    if (state.activeBook) body.book = state.activeBook;
+    const res = await fetch("/api/conversion/export-file", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const ext = target.toLowerCase();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${state.lastConverted.source_id}.${ext}`;
+    a.download = `${state.activeBook ? state.activeBook.id : "document"}.${ext}`;
     a.click();
     URL.revokeObjectURL(a.href);
   });

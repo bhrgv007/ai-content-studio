@@ -46,6 +46,7 @@ from engines.ask_engine import ask_book, generate_quiz_me, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
 from engines.llm_adapter import chat_json, test_connection as test_llm_connection
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
+from engines.universal_writers import build_docx_bytes, build_epub_bytes, build_pdf_bytes, build_pptx_bytes
 from engines.jats_engine import tag_manuscript_to_jats
 from engines.core import (
     SAMPLE_BOOK,
@@ -354,6 +355,32 @@ class handler(BaseHTTPRequestHandler):
                 fmt = str(body.get("target", "EPUB"))
                 active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else SAMPLE_BOOK
                 self._send_json(200, preflight(active, fmt))
+
+            elif path == "/api/conversion/export-file":
+                fmt = str(body.get("target", "DOCX")).upper()
+                active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else SAMPLE_BOOK
+                base_name = str(active.get("id", "document"))
+                if fmt == "DOCX":
+                    raw, mime, ext = build_docx_bytes(active), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+                elif fmt == "PPTX":
+                    raw, mime, ext = build_pptx_bytes(active), "application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"
+                elif fmt == "EPUB":
+                    raw, mime, ext = build_epub_bytes(active), "application/epub+zip", "epub"
+                elif fmt == "PDF":
+                    raw, mime, ext = build_pdf_bytes(active), "application/pdf", "pdf"
+                else:
+                    conv = convert_book(active, fmt)
+                    ext_map = {"HTML": "html", "XML": "xml", "MD": "md", "TXT": "txt"}
+                    raw = conv["content"].encode("utf-8")
+                    mime = "text/plain; charset=utf-8"
+                    ext = ext_map.get(fmt, "txt")
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Disposition", f'attachment; filename="{base_name}.{ext}"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(raw)
 
             elif path == "/api/conversion/run":
                 fmt = str(body.get("target", "EPUB"))

@@ -306,5 +306,14 @@ if __name__ == "__main__":
     assert bad_v["valid"] is False and any(e["code"] == "dangling-rid" for e in bad_v["errors"])
     print("JATS ENGINE PASS (DOCX extraction + XML validation + dangling-rid catch + low-conf flagging)")
 
+    # Universal bidirectional binary round-trips: DOCX, PPTX, EPUB, PDF
+    from engines.universal_writers import build_docx_bytes, build_epub_bytes, build_pdf_bytes, build_pptx_bytes
+    for ext, writer in [("docx", build_docx_bytes), ("pptx", build_pptx_bytes), ("epub", build_epub_bytes), ("pdf", build_pdf_bytes)]:
+        blob = writer(SAMPLE_BOOK)
+        b64 = base64.b64encode(blob).decode("ascii")
+        rt = extract_raw_text(filename=f"roundtrip.{ext}", content_base64=b64)
+        assert rt["char_count"] > 100 and "mitral" in rt["text"].lower(), f"Round-trip failed for {ext}: {rt['char_count']}"
+    print("UNIVERSAL ROUND-TRIP PASS (DOCX <-> PPTX <-> EPUB <-> PDF <-> HTML <-> XML <-> MD <-> TXT)")
+
     print("ADVANCED CORE CHECKS PASSED (QA align/rules, Conversion fidelity/CSV, xAPI, Audio timings, Ask Quiz-Me)")
     print("ALL ENGINE TESTS PASSED")

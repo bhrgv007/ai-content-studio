@@ -454,7 +454,10 @@
         </div>
         <div class="toolbar__actions">
           <select id="conv-target" class="input" aria-label="Target format">
-            <option value="EPUB">EPUB</option>
+            <option value="DOCX">DOCX (Word)</option>
+            <option value="PDF">PDF</option>
+            <option value="PPTX">PPTX (Slides)</option>
+            <option value="EPUB">EPUB 3.3</option>
             <option value="HTML">HTML</option>
             <option value="XML">XML (JATS)</option>
             <option value="MD">Markdown</option>
@@ -486,7 +489,7 @@
       <div class="box cw-output" id="jats-dropzone">
         <p class="mono-small">Drag and drop a raw .docx manuscript here (or pick .docx, .md, .txt, .pdf, .html). Tags authors, affiliations, sections, tables, and references into validated JATS 1.3 XML and highlights low-confidence tags (&lt; 75%) for review.</p>
         <div class="cw-options" style="margin-top:var(--space-xs)">
-          <input id="jats-file" class="input" type="file" accept=".docx,.pdf,.html,.htm,.xml,.md,.txt" />
+          <input id="jats-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt" />
           <button type="button" class="btn btn--primary" id="btn-jats-run">Tag &amp; validate JATS XML</button>
           <button type="button" class="btn" id="btn-jats-download" disabled>Download .xml</button>
           <span class="mono-small" id="jats-status" aria-live="polite"></span>
@@ -581,7 +584,7 @@
 
           <div id="cw-file-pane" hidden>
             <label class="field-label" for="cw-file">Upload PDF, EPUB, HTML, XML, MD, or TXT</label>
-            <input id="cw-file" class="input" type="file" accept=".pdf,.epub,.html,.htm,.xml,.md,.txt" />
+            <input id="cw-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt" />
             <label class="field-label" for="cw-paste">Or paste source text directly</label>
             <textarea id="cw-paste" class="input cw-textarea" rows="3" placeholder="Paste chapter text if you prefer not to upload a file"></textarea>
           </div>
