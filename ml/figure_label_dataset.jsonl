@@ -1,0 +1,72 @@
+{"text": "Aorta", "kind": "label", "action": "remove", "box": [438, 56, 518, 84], "size": [720, 480]}
+{"text": "Superior vena cava", "kind": "label", "action": "remove", "box": [42, 74, 212, 102], "size": [720, 480]}
+{"text": "Right atrium", "kind": "label", "action": "remove", "box": [54, 186, 184, 214], "size": [720, 480]}
+{"text": "Left atrium", "kind": "label", "action": "remove", "box": [520, 174, 640, 202], "size": [720, 480]}
+{"text": "Pulmonary trunk", "kind": "label", "action": "remove", "box": [512, 112, 668, 140], "size": [720, 480]}
+{"text": "Mitral valve", "kind": "label", "action": "remove", "box": [526, 254, 650, 282], "size": [720, 480]}
+{"text": "Right ventricle", "kind": "label", "action": "remove", "box": [48, 306, 198, 334], "size": [720, 480]}
+{"text": "Left ventricle", "kind": "label", "action": "remove", "box": [518, 334, 656, 362], "size": [720, 480]}
+{"text": "Trachea", "kind": "label", "action": "remove", "box": [454, 72, 546, 100], "size": [720, 480]}
+{"text": "Primary bronchus", "kind": "label", "action": "remove", "box": [46, 118, 206, 146], "size": [720, 480]}
+{"text": "Diaphragm", "kind": "label", "action": "remove", "box": [512, 352, 636, 380], "size": [720, 480]}
+{"text": "Right lung", "kind": "label", "action": "remove", "box": [58, 198, 178, 226], "size": [720, 480]}
+{"text": "Left lung", "kind": "label", "action": "remove", "box": [540, 198, 650, 226], "size": [720, 480]}
+{"text": "Nucleus", "kind": "label", "action": "remove", "box": [240, 180, 320, 206], "size": [720, 480]}
+{"text": "Mitochondria", "kind": "label", "action": "remove", "box": [480, 220, 595, 246], "size": [720, 480]}
+{"text": "Cell membrane", "kind": "label", "action": "remove", "box": [60, 250, 190, 276], "size": [720, 480]}
+{"text": "Ribosome", "kind": "label", "action": "remove", "box": [500, 160, 590, 186], "size": [720, 480]}
+{"text": "Endoplasmic reticulum", "kind": "label", "action": "remove", "box": [40, 140, 220, 166], "size": [720, 480]}
+{"text": "Cerebral cortex", "kind": "label", "action": "remove", "box": [470, 90, 610, 116], "size": [720, 480]}
+{"text": "Cerebellum", "kind": "label", "action": "remove", "box": [510, 310, 620, 336], "size": [720, 480]}
+{"text": "Brainstem", "kind": "label", "action": "remove", "box": [390, 360, 490, 386], "size": [720, 480]}
+{"text": "Optic nerve", "kind": "label", "action": "remove", "box": [80, 210, 190, 236], "size": [720, 480]}
+{"text": "Cornea", "kind": "label", "action": "remove", "box": [65, 160, 140, 186], "size": [720, 480]}
+{"text": "Retina", "kind": "label", "action": "remove", "box": [520, 210, 590, 236], "size": [720, 480]}
+{"text": "Femur", "kind": "label", "action": "remove", "box": [440, 260, 510, 286], "size": [720, 480]}
+{"text": "Tibia", "kind": "label", "action": "remove", "box": [450, 340, 510, 366], "size": [720, 480]}
+{"text": "Patella", "kind": "label", "action": "remove", "box": [220, 300, 290, 326], "size": [720, 480]}
+{"text": "Tricuspid valve", "kind": "label", "action": "remove", "box": [80, 240, 210, 266], "size": [720, 480]}
+{"text": "Aortic arch", "kind": "label", "action": "remove", "box": [460, 70, 570, 96], "size": [720, 480]}
+{"text": "Inferior vena cava", "kind": "label", "action": "remove", "box": [60, 350, 210, 376], "size": [720, 480]}
+{"text": "Pulmonary artery", "kind": "label", "action": "remove", "box": [500, 130, 640, 156], "size": [720, 480]}
+{"text": "Carotid artery", "kind": "label", "action": "remove", "box": [420, 45, 550, 71], "size": [720, 480]}
+{"text": "Hepatic vein", "kind": "label", "action": "remove", "box": [480, 200, 590, 226], "size": [720, 480]}
+{"text": "Renal cortex", "kind": "label", "action": "remove", "box": [510, 170, 620, 196], "size": [720, 480]}
+{"text": "Ureter", "kind": "label", "action": "remove", "box": [490, 340, 560, 366], "size": [720, 480]}
+{"text": "Golgi apparatus", "kind": "label", "action": "remove", "box": [90, 310, 230, 336], "size": [720, 480]}
+{"text": "Anterior view", "kind": "caption", "action": "keep", "box": [24, 24, 152, 48], "size": [720, 480]}
+{"text": "Posterior view", "kind": "caption", "action": "keep", "box": [24, 24, 160, 48], "size": [720, 480]}
+{"text": "Inferior View", "kind": "caption", "action": "keep", "box": [24, 24, 152, 48], "size": [720, 480]}
+{"text": "Lateral view", "kind": "caption", "action": "keep", "box": [24, 24, 144, 48], "size": [720, 480]}
+{"text": "Cross section", "kind": "caption", "action": "keep", "box": [24, 24, 152, 48], "size": [720, 480]}
+{"text": "Figure 9.1 Anterior view of the human heart", "kind": "caption", "action": "keep", "box": [24, 420, 400, 446], "size": [720, 480]}
+{"text": "Fig. 4.2 Plant cell structure", "kind": "caption", "action": "keep", "box": [24, 420, 310, 446], "size": [720, 480]}
+{"text": "Table 9.1 Summary of heart chambers", "kind": "caption", "action": "keep", "box": [24, 18, 340, 42], "size": [720, 480]}
+{"text": "SUPERIOR", "kind": "orientation", "action": "keep", "box": [324, 18, 396, 40], "size": [720, 480]}
+{"text": "INFERIOR", "kind": "orientation", "action": "keep", "box": [324, 440, 396, 462], "size": [720, 480]}
+{"text": "ANTERIOR", "kind": "orientation", "action": "keep", "box": [18, 220, 96, 242], "size": [720, 480]}
+{"text": "POSTERIOR", "kind": "orientation", "action": "keep", "box": [620, 220, 702, 242], "size": [720, 480]}
+{"text": "LATERAL", "kind": "orientation", "action": "keep", "box": [620, 220, 695, 242], "size": [720, 480]}
+{"text": "MEDIAL", "kind": "orientation", "action": "keep", "box": [20, 220, 88, 242], "size": [720, 480]}
+{"text": "Key: Red = oxygenated; Blue = deoxygenated", "kind": "key", "action": "keep", "box": [24, 434, 412, 460], "size": [720, 480]}
+{"text": "Key: Gas exchange occurs inside alveoli", "kind": "key", "action": "keep", "box": [24, 434, 360, 460], "size": [720, 480]}
+{"text": "Legend: A = artery, V = vein", "kind": "key", "action": "keep", "box": [24, 434, 290, 460], "size": [720, 480]}
+{"text": "Red arrows = arterial flow", "kind": "key", "action": "keep", "box": [24, 434, 260, 460], "size": [720, 480]}
+{"text": "Copyright 2026 Open Anatomy Press", "kind": "copyright", "action": "keep", "box": [440, 440, 700, 464], "size": [720, 480]}
+{"text": "© OpenStax CC BY 4.0", "kind": "copyright", "action": "keep", "box": [468, 434, 696, 460], "size": [720, 480]}
+{"text": "CC BY 4.0 · AI Content Studio Demo", "kind": "copyright", "action": "keep", "box": [468, 434, 696, 460], "size": [720, 480]}
+{"text": "All rights reserved", "kind": "copyright", "action": "keep", "box": [520, 440, 696, 464], "size": [720, 480]}
+{"text": "A", "kind": "reference", "action": "keep", "box": [20, 60, 38, 82], "size": [720, 480]}
+{"text": "B", "kind": "reference", "action": "keep", "box": [20, 240, 38, 262], "size": [720, 480]}
+{"text": "1", "kind": "reference", "action": "keep", "box": [180, 120, 194, 140], "size": [720, 480]}
+{"text": "2", "kind": "reference", "action": "keep", "box": [420, 140, 434, 160], "size": [720, 480]}
+{"text": "Step 1: Oxygen enters lungs and diffuses into blood", "kind": "explanation", "action": "keep", "box": [24, 380, 420, 408], "size": [720, 480]}
+{"text": "Note: Wall thickness varies with blood pressure", "kind": "explanation", "action": "keep", "box": [24, 390, 390, 418], "size": [720, 480]}
+{"text": "Superior View of Skull", "kind": "caption", "action": "keep", "box": [24, 24, 210, 48], "size": [720, 480]}
+{"text": "Midsagittal section", "kind": "caption", "action": "keep", "box": [24, 24, 180, 48], "size": [720, 480]}
+{"text": "Fig. 12.4 Nephron filtration", "kind": "caption", "action": "keep", "box": [24, 424, 280, 448], "size": [720, 480]}
+{"text": "LEFT", "kind": "orientation", "action": "keep", "box": [18, 220, 62, 242], "size": [720, 480]}
+{"text": "RIGHT", "kind": "orientation", "action": "keep", "box": [640, 220, 696, 242], "size": [720, 480]}
+{"text": "DORSAL", "kind": "orientation", "action": "keep", "box": [320, 18, 396, 40], "size": [720, 480]}
+{"text": "VENTRAL", "kind": "orientation", "action": "keep", "box": [320, 440, 404, 462], "size": [720, 480]}
+{"text": "Key: Blue = venous return", "kind": "key", "action": "keep", "box": [24, 434, 260, 460], "size": [720, 480]}

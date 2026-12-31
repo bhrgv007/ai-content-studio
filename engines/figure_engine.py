@@ -2,17 +2,61 @@
 
 from __future__ import annotations
 
+import json
+import math
 import re
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+_MODEL_PATH = Path(__file__).resolve().parent / "label_model.json"
+_LABEL_MODEL: Optional[Dict[str, Any]] = None
+if _MODEL_PATH.is_file():
+    try:
+        _LABEL_MODEL = json.loads(_MODEL_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        _LABEL_MODEL = None
+
+_VIEW_WORDS = ("view", "section", "figure", "fig", "table", "diagram")
 _ORIENTATION_WORDS = {
     "SUPERIOR", "INFERIOR", "ANTERIOR", "POSTERIOR", "LATERAL", "MEDIAL",
     "DORSAL", "VENTRAL", "PROXIMAL", "DISTAL", "LEFT", "RIGHT",
 }
 
 
+def _score_remove_probability(text: str, box: List[int], size: List[int]) -> Optional[float]:
+    """Run inference using the trained L2 logistic regression weights in engines/label_model.json."""
+    if not _LABEL_MODEL:
+        return None
+    raw = " ".join((text or "").split()).strip()
+    low = raw.lower()
+    words = re.findall(r"[a-z]+", low)
+    w, h = max(1.0, float(size[0])), max(1.0, float(size[1]))
+    x1, y1, x2, y2 = [float(v) for v in (box or [0, 0, 40, 20])]
+    cy = ((y1 + y2) / 2.0) / h
+    bw = (x2 - x1) / w
+    feats = {
+        "has_copyright": 1.0 if any(t in low for t in ("©", "copyright", "cc by", "all rights reserved", "press")) else 0.0,
+        "has_equals": 1.0 if "=" in raw else 0.0,
+        "has_colon": 1.0 if ":" in raw else 0.0,
+        "is_all_upper": 1.0 if raw.isalpha() and raw.isupper() and len(raw) >= 3 else 0.0,
+        "is_orient_word": 1.0 if low.strip(" .:,;") in {o.lower() for o in _ORIENTATION_WORDS} else 0.0,
+        "starts_fig_tbl": 1.0 if re.match(r"^(figure|fig\.?|table|step|note|key|legend)\b", low) else 0.0,
+        "has_view_word": 1.0 if any(vw in words for vw in _VIEW_WORDS) else 0.0,
+        "is_short_token": 1.0 if len(raw) <= 2 else 0.0,
+        "is_long_sentence": 1.0 if len(words) >= 5 else 0.0,
+        "near_top_or_bottom_edge": 1.0 if (cy < 0.11 or cy > 0.88) else 0.0,
+        "is_wide_box": 1.0 if bw > 0.36 else 0.0,
+        "word_count_norm": min(1.0, len(words) / 6.0),
+    }
+    weights = _LABEL_MODEL.get("weights") or {}
+    z = float(_LABEL_MODEL.get("bias", 0.0)) + sum(float(weights.get(k, 0.0)) * v for k, v in feats.items())
+    z = max(-20.0, min(20.0, z))
+    return round(1.0 / (1.0 + math.exp(-z)), 3)
+
+
 def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploaded.png", size: Optional[List[int]] = None) -> Dict[str, Any]:
-    """Label Agent: classify real OCR text boxes as keep or remove using Figure Studio house rules."""
+    """Label Agent: classify real OCR text boxes using trained label_model.json + deterministic house-rule guardrails."""
+    img_size = size or [720, 480]
     items: List[Dict[str, Any]] = []
     for idx, line in enumerate(ocr_lines):
         raw_text = " ".join(str(line.get("text", "")).split()).strip()
@@ -23,6 +67,8 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
         if len(raw_text) < 2 or not any(ch.isalpha() for ch in raw_text):
             continue
 
+        x1, y1, x2, y2 = [int(round(v)) for v in box]
+        prob_remove = _score_remove_probability(raw_text, [x1, y1, x2, y2], img_size)
         low = raw_text.lower()
         up = raw_text.upper().strip(" .:,;")
 
@@ -36,10 +82,13 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
             kind, action, reason = "key", "keep", "Colour/abbreviation key: kept, checked for answer leaks"
         elif len(raw_text) <= 2:
             kind, action, reason = "reference", "keep", "Short key reference token: kept per house rules"
+        elif prob_remove is not None:
+            action = "remove" if prob_remove >= 0.5 else "keep"
+            kind = "label" if action == "remove" else "caption"
+            reason = f"Trained SLM ({_LABEL_MODEL['name']}) p(remove)={prob_remove}"
         else:
             kind, action, reason = "label", "remove", "Detected structure label: remove for clean version"
 
-        x1, y1, x2, y2 = [int(round(v)) for v in box]
         cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
         items.append({
             "id": f"ocr{idx+1:02d}",
@@ -48,6 +97,7 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
             "kind": kind,
             "action": action,
             "reason": reason,
+            "remove_probability": prob_remove,
             "leader": None,
             "tips": [[cx, cy]],
             "part_area": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]] if action == "remove" else None,
@@ -58,9 +108,9 @@ def classify_ocr_items(ocr_lines: List[Dict[str, Any]], image_name: str = "uploa
     custom_fig = {
         "figure": image_name,
         "title": f"Auto-processed figure: {image_name}",
-        "size": size or [720, 480],
+        "size": img_size,
         "license": "User-supplied image",
-        "source_type": "raster upload + automatic OCR + rule classifier",
+        "source_type": f"raster upload + OCR + {_LABEL_MODEL['name'] if _LABEL_MODEL else 'rule classifier'}",
         "items": items,
     }
     return build_figure_package(custom_figure=custom_fig)

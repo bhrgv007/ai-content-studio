@@ -1,0 +1,42 @@
+{
+  "name": "figure-label-slm-logreg-v1",
+  "task": "binary classify OCR figure text as remove (1) vs keep (0)",
+  "dataset_size": 72,
+  "positive_remove": 36,
+  "negative_keep": 36,
+  "bias": 1.44631,
+  "weights": {
+    "has_colon": -0.465524,
+    "has_copyright": -0.597577,
+    "has_equals": -0.313336,
+    "has_view_word": -0.96454,
+    "is_all_upper": -1.208238,
+    "is_long_sentence": -0.536887,
+    "is_orient_word": -1.208238,
+    "is_short_token": -1.317558,
+    "is_wide_box": -0.580012,
+    "near_top_or_bottom_edge": -1.966809,
+    "starts_fig_tbl": -0.632473,
+    "word_count_norm": -0.192585
+  },
+  "holdout_metrics": {
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 9,
+    "fp": 0,
+    "tn": 9,
+    "fn": 0
+  },
+  "full_metrics": {
+    "accuracy": 0.9444,
+    "precision": 0.9,
+    "recall": 1.0,
+    "f1": 0.9474,
+    "tp": 36,
+    "fp": 4,
+    "tn": 32,
+    "fn": 0
+  }
+}
