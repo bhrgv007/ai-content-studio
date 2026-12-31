@@ -7,7 +7,7 @@
   <meta name="description" content="Six publishing engines sharing one locked book model, defect proof format, and human approval trail." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@700&family=Instrument+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
@@ -200,6 +200,7 @@
         <div class="toolbar__actions">
           <button class="btn" id="btn-qa-draft">Compare draft v1</button>
           <button class="btn" id="btn-qa-clean">Compare clean copy</button>
+          <button class="btn" id="btn-qa-export">Download QA JSON</button>
           <button class="btn btn--primary" id="btn-qa-selftest">Run 20-error self-test</button>
         </div>
       </div>
@@ -620,9 +621,17 @@
         <span class="hint">Verifies numeric facts and grounding against the active book</span>
       </div>
       <form id="audio-claim-form" class="box cw-form">
-        <label class="field-label" for="audio-claim-input">Paste an explanation script to verify against source</label>
+        <label class="field-label" for="audio-claim-input">Paste an explanation script to verify against source (or generate one with your configured LLM)</label>
         <textarea id="audio-claim-input" class="input cw-textarea" rows="2" placeholder="Example: The left ventricle wall is 25 mm thick and pumps blood through the aorta."></textarea>
         <div class="cw-options">
+          <select id="audio-gen-lang" class="input" aria-label="Explanation language">
+            <option value="English">English</option>
+            <option value="Hindi">Hindi</option>
+            <option value="Kannada">Kannada</option>
+            <option value="Tamil">Tamil</option>
+            <option value="Telugu">Telugu</option>
+          </select>
+          <button type="button" class="btn" id="btn-audio-gen">Generate with LLM</button>
           <button type="submit" class="btn btn--primary">Check claims</button>
           <span id="audio-claim-result" class="mono-small" aria-live="polite"></span>
         </div>

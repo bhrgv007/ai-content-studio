@@ -16,6 +16,7 @@
     cwMode: "prompt",
     generatedCourse: null,
     lastConverted: null,
+    lastQaReport: null,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -109,6 +110,7 @@
       method: "POST",
       body: JSON.stringify({ mode, standards: true, resolved_fingerprints: state.resolvedFps }),
     });
+    state.lastQaReport = data;
     $("#qa-health").textContent = `${data.health_score}/100`;
     $("#qa-cleared").textContent = `${data.cleared_by_fingerprint}/${data.total_source_blocks}`;
     $("#qa-open").textContent = data.open_count;
@@ -591,7 +593,7 @@
   }
 
   async function submitAsk(question) {
-    const body = { question, language: "en" };
+    const body = { question, language: "en", llm_config: getLlmConfig() };
     if (state.activeBook) body.book = state.activeBook;
     const res = await api("/api/ask", { method: "POST", body: JSON.stringify(body) });
     const cites = (res.citations || []).map((c) => `p.${c.page} [${c.block}]`).join(", ");
@@ -636,7 +638,31 @@
   $$("[data-jump]").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.jump)));
   $("#btn-qa-draft").addEventListener("click", () => loadQA("draft"));
   $("#btn-qa-clean").addEventListener("click", () => loadQA("clean"));
+  $("#btn-qa-export").addEventListener("click", () => {
+    if (!state.lastQaReport) return;
+    const blob = new Blob([JSON.stringify(state.lastQaReport, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `qa-report_${state.lastQaReport.source_id || "book"}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
   $("#btn-qa-selftest").addEventListener("click", runSelfTest);
+
+  $("#btn-audio-gen").addEventListener("click", async () => {
+    const lang = $("#audio-gen-lang").value;
+    const outEl = $("#audio-claim-result");
+    outEl.textContent = `Generating ${lang} explanation via LLM…`;
+    try {
+      const body = { language: lang, llm_config: getLlmConfig() };
+      if (state.activeBook) body.book = state.activeBook;
+      const res = await api("/api/audio/explain", { method: "POST", body: JSON.stringify(body) });
+      $("#audio-claim-input").value = res.script;
+      outEl.textContent = `Generated via ${res.model}: ${res.claim_check.supported} supported, ${res.claim_check.unsupported} unsupported.`;
+    } catch (err) {
+      outEl.textContent = err.message || "Configure an API key in Courseware Model settings first.";
+    }
+  });
 
   $$("#fig-version-btns .seg").forEach((btn) => {
     btn.addEventListener("click", () => {

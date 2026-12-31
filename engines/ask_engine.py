@@ -6,6 +6,7 @@ import re
 from typing import Any, Dict, List
 
 from .core import SAMPLE_BOOK, now_iso
+from .llm_adapter import chat_json
 
 _STOP = {
     "the", "is", "are", "was", "were", "a", "an", "of", "to", "in", "on", "for", "and",
@@ -51,7 +52,7 @@ def _tokens(text: str) -> List[str]:
     return [w for w in words if len(w) > 2 and w not in _STOP]
 
 
-def ask_book(question: str, language: str = "en", book: Dict[str, Any] | None = None) -> Dict[str, Any]:
+def ask_book(question: str, language: str = "en", book: Dict[str, Any] | None = None, llm_config: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """Retrieve grounded passages from active book (or SAMPLE_BOOK), cite exact blocks, or honestly refuse."""
     active = book or SAMPLE_BOOK
     q_clean = (question or "").strip()
@@ -116,7 +117,28 @@ def ask_book(question: str, language: str = "en", book: Dict[str, Any] | None = 
         }
 
     top = [x[2] for x in scored[:2]]
-    answer_text = " ".join(b["text"] for b in top)
+    context_text = " ".join(b["text"] for b in top)
+    answer_text = context_text
+    claim_mode = "all_claims_grounded_in_source"
+    if llm_config and llm_config.get("api_key"):
+        try:
+            llm_out = chat_json(
+                system_prompt=(
+                    "Answer the user question ONLY using the provided textbook excerpts. "
+                    "Do not invent facts or add outside medical advice. "
+                    f"Write the answer clearly in language '{language}'. "
+                    'Respond strictly as JSON: {"answer": "..."}'
+                ),
+                user_prompt=f"Excerpts:\n{context_text}\n\nQuestion: {q_clean}",
+                user_cfg=llm_config,
+                timeout=20,
+            )
+            synthesized = str(llm_out["data"].get("answer") or "").strip()
+            if synthesized:
+                answer_text = synthesized
+                claim_mode = f"llm_grounded ({llm_out['model']})"
+        except Exception:
+            claim_mode = "all_claims_grounded_in_source"
     citations = [{"page": b["page"], "block": b["id"], "type": b["type"], "excerpt": b["text"][:90]} for b in top]
 
     # Map figure highlight if a heart structure is mentioned
@@ -143,7 +165,7 @@ def ask_book(question: str, language: str = "en", book: Dict[str, Any] | None = 
         "answer": answer_text,
         "citations": citations,
         "figure_highlight": fig_highlight,
-        "claim_check": "all_claims_grounded_in_source",
+        "claim_check": claim_mode,
     }
 
 

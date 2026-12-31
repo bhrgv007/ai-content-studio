@@ -44,6 +44,7 @@ if str(ROOT) not in sys.path:
 
 from engines.ask_engine import ask_book, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
+from engines.llm_adapter import chat_json, test_connection as test_llm_connection
 from engines.conversion_engine import convert_book, demo_epub_find_and_fix, preflight, repair_xhtml
 from engines.core import (
     SAMPLE_BOOK,
@@ -53,7 +54,6 @@ from engines.core import (
     parse_text_to_book_model,
 )
 from engines.courseware_engine import build_scorm_zip_bytes, create_course, get_courseware_overview, run_courseware_robot
-from engines.llm_adapter import test_connection as test_llm_connection
 from engines.figure_engine import build_figure_package, classify_ocr_items
 from engines.qa_engine import compare_books, run_planted_error_self_test
 
@@ -401,11 +401,32 @@ class handler(BaseHTTPRequestHandler):
                 res = check_claims_against_source(script, source_text)
                 self._send_json(200, res)
 
+            elif path == "/api/audio/explain":
+                lang = str(body.get("language", "English"))
+                active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else SAMPLE_BOOK
+                src_text = " ".join(b["text"] for b in active.get("blocks", []) if b["type"] in ("paragraph", "footnote"))[:1600]
+                llm_cfg = body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None
+                llm_res = chat_json(
+                    system_prompt=(
+                        f"You are a clear teacher explaining textbook content in {lang}. "
+                        "Use ONLY the facts and numbers present in the source text. Do not invent numbers. "
+                        'Respond strictly as JSON: {"script": "..."}'
+                    ),
+                    user_prompt=src_text,
+                    user_cfg=llm_cfg,
+                    timeout=30,
+                )
+                script = str(llm_res["data"].get("script") or "").strip()
+                claims = check_claims_against_source(script, src_text)
+                _ACTIVITY_LOG.insert(0, make_activity("audio-engine", "audio", "llm_explain", f"Generated {lang} explanation via {llm_res['model']} ({claims['unsupported']} unsupported claims)."))
+                self._send_json(200, {"language": lang, "model": llm_res["model"], "script": script, "claim_check": claims})
+
             elif path == "/api/ask":
                 q = str(body.get("question", ""))
                 lang = str(body.get("language", "en"))
                 active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else None
-                res = ask_book(q, lang, book=active)
+                llm_cfg = body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None
+                res = ask_book(q, lang, book=active, llm_config=llm_cfg)
                 _ACTIVITY_LOG.insert(0, make_activity("student", "ask", "question", f"{'Answered' if res['answered'] else 'Refused'}: {q[:64]}"))
                 self._send_json(200, res)
 
