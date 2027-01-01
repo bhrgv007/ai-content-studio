@@ -88,6 +88,7 @@ from engines.courseware_engine import (
 )
 from engines.figure_engine import build_figure_package, classify_ocr_items
 from engines.diagram_pipeline_engine import run_diagram_pipeline
+from engines.ontology import lookup_ontology
 from engines.image_bank_engine import (
     build_image_bank_pptx_bytes,
     extract_figures_from_package,
@@ -374,6 +375,7 @@ class handler(BaseHTTPRequestHandler):
                             "/api/imagebank/translate": {"post": {"summary": "Translate Image Bank labels with automatic RTL detection"}},
                             "/api/imagebank/ai-restore": {"post": {"summary": "Optional generative image edit (Nano Banana / Gemini Flash Image via OpenRouter) for natural V1 Clean or V2 Blank Worksheet"}},
                             "/api/imagebank/worker-info": {"get": {"summary": "Probe external LaMa/leader_net worker (WORKER_BASE_URL)"}},
+                            "/api/imagebank/ontology": {"get": {"summary": "Exact Uberon/FMA/MeSH/SNOMED CT lookup for an anatomical label"}},
                             "/api/imagebank/export-pptx": {"post": {"summary": "Export editable PowerPoint (.pptx) deck for an Image Bank plate"}},
                             "/api/imagebank/worksheet-svg": {"post": {"summary": "Render style-matched V2 Blank Worksheet SVG with collision-free boxes"}},
                             "/api/overview": {"get": {"summary": "Studio overview and activity log"}},
@@ -476,6 +478,9 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(200, get_audio_overview())
             elif path == "/api/ask/insights":
                 self._send_json(200, get_insights())
+            elif path == "/api/imagebank/ontology":
+                term = self._query_param("term", "")
+                self._send_json(200, {"term": term, "match": lookup_ontology(term)})
             elif path == "/api/imagebank/worker-info":
                 import urllib.request as _ureq
                 base_url = os.environ.get("WORKER_BASE_URL", "").strip().rstrip("/")

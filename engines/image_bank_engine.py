@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .core import MAX_BASE64_DECODED_BYTES, MAX_ZIP_ENTRIES, _read_zip_entry_safe, now_iso, sha256_text
 from .diagram_pipeline_engine import detect_script_and_dir, run_diagram_pipeline
 from .llm_adapter import chat_json
+from .ontology import lookup_ontology
 
 
 def _strip_ns(tag: str) -> str:
@@ -157,13 +158,15 @@ def strip_svg_to_iab_bundle(
     for t in state["text_elements"]:
         ln = line_by_txt.get(t["id"])
         bx = box_by_line.get(ln["id"]) if ln else None
+        ont = lookup_ontology(t["text"])
         annotations.append({
             "id": t["id"],
             "line_id": ln["id"] if ln else None,
             "class": t["class"],
             "script": t["script"],
             "dir": t["dir"],
-            "ontology_id": "",
+            "ontology_id": (ont or {}).get("fma") or (ont or {}).get("uberon") or "",
+            "ontology": ont or {},
             "bbox": t["bbox"],
             "anchor_xy": ln["anchor_xy"] if ln else None,
             "terminus_xy": ln["terminus_xy"] if ln else None,

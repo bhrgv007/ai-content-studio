@@ -526,6 +526,12 @@ if __name__ == "__main__":
     with mock.patch("engines.image_bank_engine.chat_json", return_value=fake_tr):
         tr_res = translate_iab_labels([{"id": "u1", "translations": {"en": {"text": "CustomOrganX", "dir": "ltr"}}}], "Arabic", llm_config={"api_key": "test"})
     assert tr_res["annotations"][0]["translations"]["ar"]["dir"] == "rtl"
-    print("DIAGRAM PIPELINE & INTERACTIVE IMAGE BANK PASS (multilingual scripts, 0% collisions, lossless SVG, PPTX, offline termbase + RTL)")
+
+    # Real Uberon SQLite ontology lookup (Claude resources/ontology.sqlite)
+    from engines.ontology import lookup_ontology
+    ont_lsa = lookup_ontology("Left subclavian artery")
+    assert ont_lsa and ont_lsa.get("fma") == "FMA:4694" and ont_lsa.get("uberon")
+    assert lookup_ontology("NotARealAnatomicalTermXYZ") is None
+    print("DIAGRAM PIPELINE & INTERACTIVE IMAGE BANK PASS (multilingual scripts, 0% collisions, lossless SVG, PPTX, offline termbase + RTL, Uberon ontology)")
 
     print("ALL ENGINE TESTS PASSED")

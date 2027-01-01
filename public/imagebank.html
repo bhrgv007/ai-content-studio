@@ -34,6 +34,7 @@
           <input id="ib-file" class="input" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,.epub,.docx,.pptx,.html,.htm,.xml" aria-label="Upload SVG, raster diagram, or publishing package" />
           <input id="ib-isbn" class="input" type="text" placeholder="ISBN (optional)" aria-label="ISBN" />
           <input id="ib-chapter" class="input" type="text" placeholder="Chapter (optional)" aria-label="Chapter" />
+          <label class="mono-small"><input type="checkbox" id="ib-use-onnx" checked /> LeaderNet ONNX</label>
           <button type="submit" class="btn btn--primary">Build 4-layer plate</button>
           <span class="mono-small" id="ib-status" aria-live="polite"></span>
         </div>
@@ -457,7 +458,73 @@
       }));
     }
 
-    function buildSelectiveRasterLayers(img, clusteredLabels) {
+    function loadOrtWeb() {
+      if (window.ort) return Promise.resolve(window.ort);
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js";
+        s.onload = () => resolve(window.ort);
+        s.onerror = () => reject(new Error("Could not load onnxruntime-web."));
+        document.head.appendChild(s);
+      });
+    }
+
+    let _leaderSession = null;
+    async function runLeaderNetOnnx(img, clusteredLabels, w, h) {
+      const ort = await loadOrtWeb();
+      if (!_leaderSession) {
+        _leaderSession = await ort.InferenceSession.create("/models/leader_net.onnx", { executionProviders: ["wasm"] });
+      }
+      // Resize to multiple of 16 (max 512px) for fast mobile/desktop WASM inference
+      const maxSide = 512;
+      const ratio = Math.min(1, maxSide / Math.max(w, h));
+      const mw = Math.max(16, Math.round((w * ratio) / 16) * 16);
+      const mh = Math.max(16, Math.round((h * ratio) / 16) * 16);
+      const c = document.createElement("canvas");
+      c.width = mw; c.height = mh;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, mw, mh);
+      const rgba = ctx.getImageData(0, 0, mw, mh).data;
+
+      // Build text mask channel in model coords
+      const tm = new Uint8Array(mw * mh);
+      const sx = mw / w, sy = mh / h;
+      (clusteredLabels || []).forEach((lbl) => {
+        const x0 = Math.max(0, Math.floor(lbl.bbox[0] * sx)), y0 = Math.max(0, Math.floor(lbl.bbox[1] * sy));
+        const x1 = Math.min(mw - 1, Math.ceil(lbl.bbox[2] * sx)), y1 = Math.min(mh - 1, Math.ceil(lbl.bbox[3] * sy));
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) tm[y * mw + x] = 1;
+        }
+      });
+
+      // Exact input contract: [1, 4, H, W] float32 [B, G, R, text_mask] in 0..1
+      const plane = mw * mh;
+      const input = new Float32Array(4 * plane);
+      for (let i = 0; i < plane; i++) {
+        const idx = i * 4;
+        input[i] = rgba[idx + 2] / 255;             // B
+        input[plane + i] = rgba[idx + 1] / 255;     // G
+        input[2 * plane + i] = rgba[idx] / 255;     // R
+        input[3 * plane + i] = tm[i];               // text_mask
+      }
+      const inName = _leaderSession.inputNames[0];
+      const outName = _leaderSession.outputNames[0];
+      const res = await _leaderSession.run({ [inName]: new ort.Tensor("float32", input, [1, 4, mh, mw]) });
+      const logits = res[outName].data;
+      // Upsample sigmoid(logit) > 0.5 back to full image resolution (w x h)
+      const mask = new Uint8Array(w * h);
+      let hits = 0;
+      for (let y = 0; y < h; y++) {
+        const my = Math.min(mh - 1, Math.floor((y * mh) / h));
+        for (let x = 0; x < w; x++) {
+          const mx = Math.min(mw - 1, Math.floor((x * mw) / w));
+          if (logits[my * mw + mx] > 0.0) { mask[y * w + x] = 1; hits++; }
+        }
+      }
+      return { mask, hits };
+    }
+
+    function buildSelectiveRasterLayers(img, clusteredLabels, leaderMask = null) {
       const w = img.naturalWidth, h = img.naturalHeight;
       const srcC = document.createElement("canvas");
       srcC.width = w; srcC.height = h;
@@ -489,7 +556,14 @@
           const idx = i * 4;
           const r = d[idx], g = d[idx + 1], b = d[idx + 2];
           const sat = Math.max(r, g, b) - Math.min(r, g, b);
-          if (!prot[i]) {
+          const isLeaderPx = Boolean(leaderMask && leaderMask[i]);
+          if (isLeaderPx) {
+            // LeaderNet ONNX identified a true leader line/dot/bracket:
+            //   - In V1 Clean Figure, ALWAYS erase it smoothly (even over artwork!)
+            //   - In V2 Blank Worksheet, keep it protected (ink[i] stays 0!)
+            const lbg = localBgAt(d, w, h, x, y, bg, isDarkBg);
+            v1[idx] = lbg[0]; v1[idx + 1] = lbg[1]; v1[idx + 2] = lbg[2];
+          } else if (!prot[i]) {
             if (isTextInk(r, g, b)) {
               const lbg = localBgAt(d, w, h, x, y, bg, isDarkBg);
               v1[idx] = lbg[0]; v1[idx + 1] = lbg[1]; v1[idx + 2] = lbg[2];
@@ -540,7 +614,7 @@
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const i = y * w + x;
-          if (prot[i] || !isText[i]) continue;
+          if (prot[i] || !isText[i] || (leaderMask && leaderMask[i])) continue;
           for (let dy = -1; dy <= 1; dy++) {
             const ny = y + dy;
             if (ny < 0 || ny >= h) continue;
@@ -569,7 +643,7 @@
         for (let y = y0; y <= y1; y++) {
           for (let x = x0; x <= x1; x++) {
             const i = y * w + x;
-            if (prot[i]) continue;
+            if (prot[i] || (leaderMask && leaderMask[i])) continue;
             const idx = i * 4;
             const r = v2[idx], g = v2[idx + 1], b = v2[idx + 2];
             if (isTextInk(r, g, b)) {
@@ -623,8 +697,21 @@
       const ocr = await Tess.recognize(ocrC, "eng");
       const clustered = clusterOcrWords((ocr.data && ocr.data.words) || [], prot, w, h, scale);
 
-      $("#ib-status").textContent = `Preserving subject & building clean/worksheet layers (${clustered.length} labels)…`;
-      const { cleanDataUrl, wsBaseDataUrl, preservedPct } = buildSelectiveRasterLayers(img, clustered);
+      let leaderMask = null;
+      let usedLeaderNet = false;
+      if ($("#ib-use-onnx") && $("#ib-use-onnx").checked) {
+        try {
+          $("#ib-status").textContent = "Running LeaderNet ONNX (2.4 MB neural segmenter)…";
+          const lnRes = await runLeaderNetOnnx(img, clustered, w, h);
+          leaderMask = lnRes.mask;
+          usedLeaderNet = lnRes.hits > 0;
+        } catch (onnxErr) {
+          console.warn("LeaderNet ONNX fallback to heuristic:", onnxErr);
+        }
+      }
+
+      $("#ib-status").textContent = `Preserving subject & building clean/worksheet layers (${clustered.length} labels${usedLeaderNet ? ", LeaderNet ONNX" : ""})…`;
+      const { cleanDataUrl, wsBaseDataUrl, preservedPct } = buildSelectiveRasterLayers(img, clustered, leaderMask);
 
       const state = await CS.api("/api/diagram/process", {
         method: "POST",
@@ -648,7 +735,7 @@
       return {
         schema: "iab-4layer-v1",
         asset_id: state.image_id,
-        pathway: "raster-subject-preserving",
+        pathway: usedLeaderNet ? "raster-leadernet-onnx" : "raster-subject-preserving",
         resolution: [w, h],
         source_metadata: { format: f.name.split(".").pop().toUpperCase(), filename: f.name, isbn: $("#ib-isbn").value.trim(), chapter: $("#ib-chapter").value.trim() },
         layers: {
