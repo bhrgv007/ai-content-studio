@@ -1,6 +1,8 @@
 # Open-Weight Image Editors & Training Guide (Nano Banana Alternatives)
 
-Because this studio runs on a serverless Python backend (no GPU), **training and self-hosting** multi-billion-parameter diffusion models must run on a cloud GPU (e.g., RunPod, Modal, Colab A100/L40S).
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/bhrgv007/ai-content-studio/blob/main/ml/train_image_bank_colab.ipynb)
+
+Because this studio runs on a serverless Python backend (no GPU), **training and self-hosting** multi-billion-parameter diffusion models must run on a cloud GPU (e.g., Google Colab T4/L4/A100, RunPod, or Modal).
 
 ## Best Open-Weight Models Comparable to Nano Banana
 

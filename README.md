@@ -1,5 +1,7 @@
 # AI Content Studio
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/bhrgv007/ai-content-studio/blob/main/ml/train_image_bank_colab.ipynb)
+
 Modular publishing production & QA studio deployed live at **https://ai-content-studio-two-woad.vercel.app**.
 
 ## Pages (15 Segregated Tools)
