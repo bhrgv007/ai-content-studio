@@ -50,7 +50,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from engines.ask_engine import ask_book, generate_quiz_me, get_insights
-from engines.audio_engine import check_claims_against_source, get_audio_overview
+from engines.audio_engine import check_claims_against_source, generate_vtt_subtitles, get_audio_overview
 from engines.llm_adapter import chat_json, edit_image_via_llm, test_connection as test_llm_connection
 from engines.auth import auth_status, authenticate_header, has_role
 from engines.storage import storage_mode
@@ -375,6 +375,7 @@ class handler(BaseHTTPRequestHandler):
                             "/api/imagebank/translate": {"post": {"summary": "Translate Image Bank labels with automatic RTL detection"}},
                             "/api/imagebank/ai-restore": {"post": {"summary": "Optional generative image edit (Nano Banana / Gemini Flash Image via OpenRouter) for natural V1 Clean or V2 Blank Worksheet"}},
                             "/api/imagebank/worker-info": {"get": {"summary": "Probe external LaMa/leader_net worker (WORKER_BASE_URL)"}},
+                            "/api/audio/export-vtt": {"post": {"summary": "Export synchronized WebVTT (.vtt) captions"}},
                             "/api/imagebank/worker-ingest": {"post": {"summary": "Proxy diagram/package to external Claude FastAPI worker (lama.onnx + leader_net.onnx)"}},
                             "/api/imagebank/ontology": {"get": {"summary": "Exact Uberon/FMA/MeSH/SNOMED CT lookup for an anatomical label"}},
                             "/api/imagebank/export-pptx": {"post": {"summary": "Export editable PowerPoint (.pptx) deck for an Image Bank plate"}},
@@ -453,7 +454,7 @@ class handler(BaseHTTPRequestHandler):
                 )
             elif path == "/api/qa/selftest":
                 res = run_planted_error_self_test()
-                _ACTIVITY_LOG.insert(0, make_activity("qa-engine", "qa", "selftest_run", f"Caught {res['detected']}/{res['planted_total']} planted errors, {res['false_alarms']} false alarms."))
+                _log_activity("qa-engine", "qa", "selftest_run", f"Caught {res['detected']}/{res['planted_total']} planted errors, {res['false_alarms']} false alarms.")
                 self._send_json(200, res)
             elif path == "/api/figures":
                 fig_id = self._query_param("id", "fig-9-1")
@@ -466,12 +467,12 @@ class handler(BaseHTTPRequestHandler):
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
                 record_llm_telemetry("jats", res.get("telemetry"))
-                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "jats_tag", f"Tagged '{res['source']['filename']}' -> JATS XML (valid={res['validation']['valid']}, low_conf={res['low_confidence_count']})."))
+                _log_activity("conversion-engine", "conversion", "jats_tag", f"Tagged '{res['source']['filename']}' -> JATS XML (valid={res['validation']['valid']}, low_conf={res['low_confidence_count']}).")
                 self._send_json(200, res)
 
             elif path == "/api/conversion/epub-fix":
                 res = demo_epub_find_and_fix()
-                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "epub_fix", f"Repaired {res['errors_before']} EPUB defects. Book text SHA-256 unchanged: {res['text_unchanged_proof']['identical']}."))
+                _log_activity("conversion-engine", "conversion", "epub_fix", f"Repaired {res['errors_before']} EPUB defects. Book text SHA-256 unchanged: {res['text_unchanged_proof']['identical']}.")
                 self._send_json(200, res)
             elif path == "/api/courseware":
                 self._send_json(200, get_courseware_overview())
@@ -542,13 +543,13 @@ class handler(BaseHTTPRequestHandler):
                     filename=filename,
                     source_format=extracted["format"],
                 )
-                _ACTIVITY_LOG.insert(0, make_activity("editor", "core", "load_book", f"Loaded '{book['title']}' ({len(book['blocks'])} blocks, {book['fingerprint']})."))
+                _log_activity("editor", "core", "load_book", f"Loaded '{book['title']}' ({len(book['blocks'])} blocks, {book['fingerprint']}).")
                 self._send_json(200, {"book": book, "extraction": {"format": extracted["format"], "method": extracted["extraction_method"], "chars": extracted["char_count"]}})
 
             elif path == "/api/qa/web-audit":
                 raw_content = str(body.get("content", ""))
                 res = audit_web_content_qa(raw_content)
-                _ACTIVITY_LOG.insert(0, make_activity("qa-engine", "qa", "web_audit", f"Audited web content: {res['count']} issue(s), health {res['health_score']}/100."))
+                _log_activity("qa-engine", "qa", "web_audit", f"Audited web content: {res['count']} issue(s), health {res['health_score']}/100.")
                 self._send_json(200, res)
 
             elif path == "/api/qa/compare":
@@ -592,7 +593,7 @@ class handler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": "Provide figure object with items list."})
                     return
                 pkg = build_figure_package(custom_figure=custom_fig)
-                _ACTIVITY_LOG.insert(0, make_activity("figure-engine", "figure", "custom_figure", f"Processed custom figure '{custom_fig.get('title', 'custom')}' ({pkg['counts']['versions_total']} versions)."))
+                _log_activity("figure-engine", "figure", "custom_figure", f"Processed custom figure '{custom_fig.get('title', 'custom')}' ({pkg['counts']['versions_total']} versions).")
                 self._send_json(200, pkg)
 
             elif path == "/api/figures/classify":
@@ -605,7 +606,7 @@ class handler(BaseHTTPRequestHandler):
                     image_name=str(body.get("filename", "uploaded.png")),
                     size=body.get("size") if isinstance(body.get("size"), list) else None,
                 )
-                _ACTIVITY_LOG.insert(0, make_activity("figure-engine", "figure", "auto_ocr_classify", f"Classified {pkg['counts']['total_items']} OCR items ({pkg['counts']['removable_labels']} removed, {pkg['counts']['kept_items']} kept)."))
+                _log_activity("figure-engine", "figure", "auto_ocr_classify", f"Classified {pkg['counts']['total_items']} OCR items ({pkg['counts']['removable_labels']} removed, {pkg['counts']['kept_items']} kept).")
                 self._send_json(200, pkg)
 
             elif path == "/api/conversion/preflight":
@@ -647,7 +648,7 @@ class handler(BaseHTTPRequestHandler):
                 fmt = str(body.get("target", "EPUB"))
                 active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else SAMPLE_BOOK
                 res = convert_book(active, fmt)
-                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "convert", f"Converted {active['id']} to {res['target_format']} ({res['fidelity_percent']}% block fidelity)."))
+                _log_activity("conversion-engine", "conversion", "convert", f"Converted {active['id']} to {res['target_format']} ({res['fidelity_percent']}% block fidelity).")
                 self._send_json(200, res)
 
             elif path == "/api/conversion/jats":
@@ -658,13 +659,13 @@ class handler(BaseHTTPRequestHandler):
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
                 record_llm_telemetry("jats", res.get("telemetry"))
-                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "jats_tag", f"Tagged '{res['source']['filename']}' -> JATS XML (valid={res['validation']['valid']}, low_conf={res['low_confidence_count']})."))
+                _log_activity("conversion-engine", "conversion", "jats_tag", f"Tagged '{res['source']['filename']}' -> JATS XML (valid={res['validation']['valid']}, low_conf={res['low_confidence_count']}).")
                 self._send_json(200, res)
 
             elif path == "/api/conversion/epub-fix":
                 raw_xhtml = str(body.get("raw_xhtml", ""))
                 res = repair_xhtml(raw_xhtml, default_lang=str(body.get("lang", "en")), title=str(body.get("title", "Book Chapter")))
-                _ACTIVITY_LOG.insert(0, make_activity("conversion-engine", "conversion", "epub_fix", f"Repaired {res['errors_before']} defects. Prose SHA-256 unchanged: {res['text_unchanged_proof']['identical']}."))
+                _log_activity("conversion-engine", "conversion", "epub_fix", f"Repaired {res['errors_before']} defects. Prose SHA-256 unchanged: {res['text_unchanged_proof']['identical']}.")
                 self._send_json(200, res)
 
             elif path == "/api/llm/test":
@@ -683,7 +684,7 @@ class handler(BaseHTTPRequestHandler):
                     modules_count=int(body.get("modules_count", 3)),
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
-                _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "create_course", f"Created LMS-ready course '{course['title']}' ({course['standard']}, {len(course['modules'])} modules)."))
+                _log_activity("courseware-engine", "courseware", "create_course", f"Created LMS-ready course '{course['title']}' ({course['standard']}, {len(course['modules'])} modules).")
                 self._send_json(200, course)
 
             elif path == "/api/courseware/simulator":
@@ -696,7 +697,7 @@ class handler(BaseHTTPRequestHandler):
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
                 record_llm_telemetry("simulator", sim.get("telemetry"))
-                _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "create_simulator", f"Converted '{sim['source']['filename']}' ({sim['source']['format']}) into branching simulator '{sim['title']}' ({len(sim['nodes'])} nodes)."))
+                _log_activity("courseware-engine", "courseware", "create_simulator", f"Converted '{sim['source']['filename']}' ({sim['source']['format']}) into branching simulator '{sim['title']}' ({len(sim['nodes'])} nodes).")
                 self._send_json(200, sim)
 
             elif path == "/api/courseware/export-simulator":
@@ -733,7 +734,7 @@ class handler(BaseHTTPRequestHandler):
                 quiz = body.get("quiz")
                 cid = str(body.get("course_id", "cw-cardiac-101"))
                 res = run_courseware_robot(std, quiz=quiz if isinstance(quiz, list) else None, course_id=cid)
-                _ACTIVITY_LOG.insert(0, make_activity("courseware-engine", "courseware", "robot_test", f"Tested {res['paths_tested']} paths under {std} for {cid}: {res['paths_passed']} passed."))
+                _log_activity("courseware-engine", "courseware", "robot_test", f"Tested {res['paths_tested']} paths under {std} for {cid}: {res['paths_passed']} passed.")
                 self._send_json(200, res)
 
             elif path == "/api/audio":
@@ -746,6 +747,15 @@ class handler(BaseHTTPRequestHandler):
                 source_text = " ".join(b["text"] for b in active.get("blocks", []))
                 res = check_claims_against_source(script, source_text)
                 self._send_json(200, res)
+
+            elif path == "/api/audio/export-vtt":
+                script = str(body.get("script") or "").strip()
+                wpm = max(80, min(260, int(body.get("wpm") or 145)))
+                if not script:
+                    self._send_json(400, {"error": "Provide a non-empty script string."})
+                    return
+                vtt = generate_vtt_subtitles(script, wpm=wpm).encode("utf-8")
+                self._send_binary(vtt, "text/vtt; charset=utf-8", f"{body.get('filename', 'captions')}.vtt")
 
             elif path == "/api/audio/explain":
                 lang = str(body.get("language", "English"))
@@ -764,7 +774,7 @@ class handler(BaseHTTPRequestHandler):
                 )
                 script = str(llm_res["data"].get("script") or "").strip()
                 claims = check_claims_against_source(script, src_text)
-                _ACTIVITY_LOG.insert(0, make_activity("audio-engine", "audio", "llm_explain", f"Generated {lang} explanation via {llm_res['model']} ({claims['unsupported']} unsupported claims)."))
+                _log_activity("audio-engine", "audio", "llm_explain", f"Generated {lang} explanation via {llm_res['model']} ({claims['unsupported']} unsupported claims).")
                 record_llm_telemetry("audio", llm_res.get("telemetry"))
                 self._send_json(200, {"language": lang, "model": llm_res["model"], "script": script, "claim_check": claims})
 
@@ -791,7 +801,7 @@ class handler(BaseHTTPRequestHandler):
                     timeout=50,
                 )
                 data = llm_res["data"]
-                _ACTIVITY_LOG.insert(0, make_activity("narrator-engine", "narrator", "voice_sheet", f"Analyzed '{fname}': {len(data.get('characters') or [])} characters, {len(data.get('pronunciations') or [])} terms."))
+                _log_activity("narrator-engine", "narrator", "voice_sheet", f"Analyzed '{fname}': {len(data.get('characters') or [])} characters, {len(data.get('pronunciations') or [])} terms.")
                 record_llm_telemetry("narrator", llm_res.get("telemetry"))
                 self._send_json(200, {"source": {"filename": fname, "format": ex["format"]}, "model": llm_res["model"], "characters": data.get("characters") or [], "pronunciations": data.get("pronunciations") or []})
 
@@ -842,7 +852,7 @@ class handler(BaseHTTPRequestHandler):
                     timeout=55,
                 )
                 impacts = llm_res["data"].get("impacts") or []
-                _ACTIVITY_LOG.insert(0, make_activity("regulatory-engine", "regulatory", "impact_analysis", f"Scanned {len(blocks)} chapters against amendment: {len(impacts)} impacted clause(s)."))
+                _log_activity("regulatory-engine", "regulatory", "impact_analysis", f"Scanned {len(blocks)} chapters against amendment: {len(impacts)} impacted clause(s).")
                 record_llm_telemetry("regulatory", llm_res.get("telemetry"))
                 self._send_json(200, {"chapters_scanned": len(blocks), "candidates_reviewed": len(ranked), "model": llm_res["model"], "impacts": impacts})
 
@@ -872,7 +882,7 @@ class handler(BaseHTTPRequestHandler):
                     user_cfg=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                     timeout=35,
                 )
-                _ACTIVITY_LOG.insert(0, make_activity("comic-engine", "comic", "translate", f"Translated {len(compact)} bubble(s) to {target_lang}."))
+                _log_activity("comic-engine", "comic", "translate", f"Translated {len(compact)} bubble(s) to {target_lang}.")
                 record_llm_telemetry("comic", llm_res.get("telemetry"))
                 self._send_json(200, {"target_language": target_lang, "model": llm_res["model"], "translations": llm_res["data"].get("translations") or []})
 
@@ -886,7 +896,7 @@ class handler(BaseHTTPRequestHandler):
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
                 record_llm_telemetry("canon", res.get("telemetry"))
-                _ACTIVITY_LOG.insert(0, make_activity("canon-engine", "canon", "build_graph", f"Built canon graph '{res['series_title']}' ({res['counts']['entities']} entities, {res['counts']['timelines']} events)."))
+                _log_activity("canon-engine", "canon", "build_graph", f"Built canon graph '{res['series_title']}' ({res['counts']['entities']} entities, {res['counts']['timelines']} events).")
                 self._send_json(200, res)
 
             elif path == "/api/canon/check":
@@ -1050,7 +1060,7 @@ class handler(BaseHTTPRequestHandler):
                 active = body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else None
                 llm_cfg = body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None
                 res = ask_book(q, lang, book=active, llm_config=llm_cfg)
-                _ACTIVITY_LOG.insert(0, make_activity("student", "ask", "question", f"{'Answered' if res['answered'] else 'Refused'}: {q[:64]}"))
+                _log_activity("student", "ask", "question", f"{'Answered' if res['answered'] else 'Refused'}: {q[:64]}")
                 self._send_json(200, res)
 
             else:

@@ -127,6 +127,26 @@ def generate_sentence_timings(script: str, wpm: int = 145) -> List[Dict[str, Any
     return timings
 
 
+def _fmt_vtt_ts(seconds: float) -> str:
+    ms = int(round(max(0.0, seconds) * 1000))
+    hrs, rem = divmod(ms, 3_600_000)
+    mins, rem = divmod(rem, 60_000)
+    secs, millis = divmod(rem, 1000)
+    return f"{hrs:02d}:{mins:02d}:{secs:02d}.{millis:03d}"
+
+
+def generate_vtt_subtitles(script: str, wpm: int = 145) -> str:
+    """Export synchronized WebVTT (.vtt) captions ready for any LMS or HTML5 player."""
+    timings = generate_sentence_timings(script, wpm=wpm)
+    lines = ["WEBVTT", ""]
+    for idx, seg in enumerate(timings, start=1):
+        lines.append(str(idx))
+        lines.append(f"{_fmt_vtt_ts(seg['start'])} --> {_fmt_vtt_ts(seg['end'])}")
+        lines.append(seg["text"])
+        lines.append("")
+    return "\n".join(lines)
+
+
 def check_claims_against_source(script: str, source_text: str) -> Dict[str, Any]:
     """Verify numeric facts and sentence-level grounding of any audio script against source text."""
     src_nums = set(_NUM_RE.findall(source_text or ""))

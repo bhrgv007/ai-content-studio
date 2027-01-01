@@ -171,6 +171,10 @@ def test_audio():
     bad_claim = check_claims_against_source("The left ventricle wall is 99 mm thick.", "The left ventricle wall is 12 mm thick.")
     assert bad_claim["unsupported"] == 1 and "99" in bad_claim["unsupported_numbers"]
     print("Audio engine PASS: 6 tracks, 0 unsupported claims + live claim checker caught wrong number")
+    from engines.audio_engine import generate_vtt_subtitles
+    vtt = generate_vtt_subtitles("The heart pumps blood. It has four chambers.", wpm=150)
+    assert vtt.startswith("WEBVTT") and "-->" in vtt and "00:00:00.000" in vtt
+    print("AUDIO WEBVTT EXPORT PASS")
 
 
 def test_ask_the_book():

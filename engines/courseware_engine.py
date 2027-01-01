@@ -87,42 +87,15 @@ def _strip_markup(raw: str) -> str:
 
 
 def _extract_text_from_epub_bytes(data: bytes) -> str:
-    chunks: List[str] = []
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        names = [n for n in sorted(zf.namelist()) if n.lower().endswith((".xhtml", ".html", ".htm"))]
-        for name in names[:25]:
-            try:
-                raw = zf.read(name).decode("utf-8", errors="ignore")
-                cleaned = _strip_markup(raw)
-                if len(cleaned) > 30:
-                    chunks.append(cleaned)
-            except Exception:
-                continue
-    return "\n\n".join(chunks)
+    """Delegate to hardened zip-bomb-safe extractor in engines.core."""
+    from .core import extract_text_from_epub_bytes
+    return extract_text_from_epub_bytes(data)
 
 
 def _extract_text_from_pdf_bytes(data: bytes) -> str:
-    """Lightweight pure-Python PDF text extractor (FlateDecode + Tj/TJ string operators)."""
-    texts: List[str] = []
-    for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, flags=re.S):
-        stream = match.group(1)
-        try:
-            decoded = zlib.decompress(stream)
-        except Exception:
-            decoded = stream
-        # Collect literal strings inside parentheses in text objects
-        for lit in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)", decoded):
-            chunk = lit.group(1)
-            try:
-                s = chunk.decode("latin-1", errors="ignore")
-            except Exception:
-                continue
-            s = re.sub(r"\\([()\\])", r"\1", s)
-            s = " ".join(s.split())
-            if len(s) >= 2 and any(c.isalpha() for c in s):
-                texts.append(s)
-    combined = " ".join(texts)
-    return " ".join(combined.split())
+    """Delegate to hardened FlateDecode-capped extractor in engines.core."""
+    from .core import extract_text_from_pdf_bytes
+    return extract_text_from_pdf_bytes(data)
 
 
 def extract_source_text(
