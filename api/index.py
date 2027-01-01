@@ -87,6 +87,7 @@ from engines.courseware_engine import (
     run_courseware_robot,
 )
 from engines.figure_engine import build_figure_package, classify_ocr_items
+from engines.batch_pipeline import process_multi_content_batch
 from engines.diagram_pipeline_engine import run_diagram_pipeline
 from engines.ontology import lookup_ontology
 from engines.image_bank_engine import (
@@ -370,6 +371,7 @@ class handler(BaseHTTPRequestHandler):
                         "paths": {
                             "/api/health": {"get": {"summary": "Service health check"}},
                             "/api/infra/status": {"get": {"summary": "Persistence, auth, upload, and worker readiness"}},
+                            "/api/pipeline/process": {"post": {"summary": "Auto-detect & route a mixed batch of up to 20 files across studio engines"}},
                             "/api/diagram/process": {"post": {"summary": "Run modular multilingual diagram pipeline (Modules 1, 2, 4, 5)"}},
                             "/api/imagebank/ingest": {"post": {"summary": "Lossless SVG stripper or EPUB/DOCX/PPTX figure extractor into 4-layer .iab bundle"}},
                             "/api/imagebank/translate": {"post": {"summary": "Translate Image Bank labels with automatic RTL detection"}},
@@ -912,6 +914,12 @@ class handler(BaseHTTPRequestHandler):
                 )
                 record_llm_telemetry("canon", res.get("telemetry"))
                 _log_activity("canon-engine", "canon", "continuity_check", f"Checked '{res['draft']['filename']}': {res['count']} contradiction(s).")
+                self._send_json(200, res)
+
+            elif path == "/api/pipeline/process":
+                files = body.get("files")
+                res = process_multi_content_batch(files if isinstance(files, list) else [])
+                _log_activity("batch-router", "core", "batch_process", f"Processed {res['total_files']} mixed file(s): {res['succeeded']} ok, {res['failed']} failed, {res['total_images_extracted']} image(s).")
                 self._send_json(200, res)
 
             elif path == "/api/diagram/process":

@@ -547,6 +547,19 @@ if __name__ == "__main__":
         assert b"<img src=\"images/img_01.jpg\"" in ch and b"<table" in ch
     print("PDF/EPUB ORIENTATION & MEDIA PRESERVATION PASS (portrait/landscape/rotate + embedded images + tables + nav.xhtml)")
 
+    # Multi-content-type batch router
+    from engines.batch_pipeline import process_multi_content_batch
+    batch_res = process_multi_content_batch([
+        {"filename": "heart.svg", "content_text": syn["input_labeled.svg"]},
+        {"filename": "chapter.md", "content_text": "# Intro\n\nHeart pumps blood."},
+        {"filename": "page.html", "content_text": "<html><body><img src='a.png'></body></html>"},
+        {"filename": "scan.png", "content_base64": "data:image/png;base64,iVBORw0KGgo="},
+    ])
+    assert batch_res["total_files"] == 4 and batch_res["succeeded"] == 4 and batch_res["failed"] == 0
+    engines_seen = {r["routed_engine"] for r in batch_res["results"]}
+    assert engines_seen == {"imagebank-vector", "conversion", "qa+conversion", "imagebank-raster"}
+    print("MULTI-CONTENT-TYPE BATCH ROUTER PASS (4/4 mixed files routed cleanly)")
+
     # Multilingual translation with automatic RTL direction assignment (offline termbase + LLM fallback)
     from engines.image_bank_engine import lookup_termbase
     assert lookup_termbase("Aorta", "Arabic") == "الأبهر"

@@ -34,10 +34,11 @@
         <button type="button" class="btn btn--small" id="btn-book-clear" hidden>Clear source</button>
       </div>
       <form id="book-load-form" class="cw-options">
-        <input id="book-file" class="input" type="file" accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf" />
-        <button type="submit" class="btn btn--primary">Load into studio</button>
+        <input id="book-file" class="input" type="file" multiple accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf,.svg,.png,.jpg,.jpeg,.webp" />
+        <button type="submit" class="btn btn--primary">Process file(s)</button>
         <span class="mono-small" id="book-load-status" aria-live="polite"></span>
       </form>
+      <div id="batch-out" hidden style="margin-top:var(--space-sm)"></div>
     </div>
 
     <div class="section-head">
@@ -134,15 +135,30 @@
 
     $("#book-load-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const f = $("#book-file").files[0];
-      if (!f) { $("#book-load-status").textContent = "Select a file first."; return; }
+      const files = Array.from($("#book-file").files || []);
+      if (!files.length) { $("#book-load-status").textContent = "Select one or more files first."; return; }
+      const batchOut = $("#batch-out");
+      if (files.length > 1) {
+        $("#book-load-status").textContent = `Routing ${files.length} mixed file(s)…`;
+        try {
+          const payload = await Promise.all(files.map(async (f) => ({ filename: f.name, content_base64: await CS.readFileDataUrl(f) })));
+          const res = await CS.api("/api/pipeline/process", { method: "POST", body: JSON.stringify({ files: payload }) });
+          batchOut.hidden = false;
+          batchOut.innerHTML = `<div class="table-wrap"><table class="data-table"><thead><tr><th>File</th><th>Type</th><th>Engine</th><th>Metrics</th><th>Status</th><th>Open</th></tr></thead><tbody>${res.results.map((r) => `<tr><td><strong>${CS.esc(r.filename)}</strong></td><td>${CS.esc(r.content_type)}</td><td>${CS.esc(r.routed_engine)}</td><td><span class="mono-small">${CS.esc(JSON.stringify(r.metrics || {}))}</span></td><td><span class="tag ${r.status === "error" ? "tag--critical" : "tag--ok"}">${CS.esc(r.status)}</span></td><td><a class="btn btn--small" href="${CS.esc(r.open_page)}">Open</a></td></tr>`).join("")}</tbody></table></div>`;
+          $("#book-load-status").textContent = `Batch done: ${res.succeeded}/${res.total_files} ok, ${res.total_images_extracted} image(s).`;
+          loadOverview();
+        } catch (err) { $("#book-load-status").textContent = err.message; }
+        return;
+      }
+      batchOut.hidden = true;
+      const f = files[0];
       $("#book-load-status").textContent = "Parsing…";
       try {
         const content_base64 = await CS.readFileDataUrl(f);
         const res = await CS.api("/api/book/load", { method: "POST", body: JSON.stringify({ filename: f.name, content_base64 }) });
         CS.setActiveBook(res.book);
         renderBookMeta();
-        $("#book-load-status").textContent = `Loaded ${res.book.title} (${res.book.blocks.length} blocks via ${res.extraction.method}).`;
+        $("#book-load-status").textContent = `Loaded ${res.book.title} (${res.book.blocks.length} blocks, ${res.extraction.orientation || "auto"}, ${res.extraction.images_extracted || 0} img).`;
         loadOverview();
       } catch (err) { $("#book-load-status").textContent = err.message; }
     });
