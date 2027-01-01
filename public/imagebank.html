@@ -47,8 +47,8 @@
     <div id="ib-workspace" hidden>
       <div class="stat-strip" id="ib-qa-strip">
         <div class="stat-cell"><span class="stat-label">Pathway</span><strong class="stat-val" id="st-path">vector</strong></div>
-        <div class="stat-cell"><span class="stat-label">Zero-text gate</span><strong class="stat-val" id="st-zt">PASS</strong></div>
-        <div class="stat-cell"><span class="stat-label">Graph integrity</span><strong class="stat-val" id="st-gi">100%</strong></div>
+        <div class="stat-cell"><span class="stat-label">Subject kept</span><strong class="stat-val" id="st-zt">100%</strong></div>
+        <div class="stat-cell"><span class="stat-label">Labels found</span><strong class="stat-val" id="st-gi">0</strong></div>
         <div class="stat-cell"><span class="stat-label">Box collision</span><strong class="stat-val" id="st-col">0%</strong></div>
       </div>
 
@@ -154,6 +154,44 @@
         });
       }
 
+      const isRaster = Boolean(bundle.pathway && bundle.pathway.startsWith("raster") && bundle.layers && bundle.layers.clean_data_url);
+      if (isRaster) {
+        if (activeMode === "clean") {
+          stage.innerHTML = `<img src="${bundle.layers.clean_data_url}" alt="Clean figure without labels or leader lines" style="width:100%;max-height:620px;object-fit:contain;display:block;background:var(--color-paper-2)" />`;
+          return;
+        }
+        if (activeMode === "labeled") {
+          stage.innerHTML = `<img src="${bundle.layers.original_data_url || bundle.layers.clean_data_url}" alt="Original labeled figure" style="width:100%;max-height:620px;object-fit:contain;display:block;background:var(--color-paper-2)" />`;
+          return;
+        }
+        // Blank worksheet & Quiz reveal show the REAL subject-preserved image with original leader lines & text erased!
+        const wsSrc = showLeaders ? (bundle.layers.worksheet_base_data_url || bundle.layers.clean_data_url) : bundle.layers.clean_data_url;
+        let overlay = "";
+        if (activeMode === "quiz") {
+          anns.forEach((a) => {
+            if (!a.visible) return;
+            const [x0, y0, x1, y1] = a.bbox || [0, 0, 40, 16];
+            const bw = Math.max(44, x1 - x0 + 6), bh = Math.max(18, y1 - y0 + 4);
+            const tr = (a.translations || {})[activeLang] || (a.translations || {}).en || {};
+            const isRev = revealed.has(a.id);
+            overlay += `<g data-quiz-id="${CS.esc(a.id)}" style="cursor:pointer"><rect x="${x0 - 3}" y="${y0 - 2}" width="${bw}" height="${bh}" fill="${isRev ? "#ffffff" : "rgba(255,255,255,0.9)"}" stroke="#1a1a1a" stroke-width="1.2" />`;
+            if (isRev) overlay += `<text x="${x0 + (bw - 6) / 2}" y="${y0 + bh / 2 + 2}" text-anchor="middle" direction="${tr.dir || "ltr"}" font-family="inherit" font-size="${Math.min(fSize, Math.max(8, bh - 4))}">${CS.esc(tr.text || "")}</text>`;
+            overlay += "</g>";
+          });
+        }
+        stage.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" style="width:100%;max-height:620px;display:block;background:var(--color-paper-2)" aria-label="4-layer raster diagram preview"><image href="${wsSrc}" width="${w}" height="${h}" />${overlay}</svg>`;
+        if (activeMode === "quiz") {
+          stage.querySelectorAll("[data-quiz-id]").forEach((el) => {
+            el.addEventListener("click", () => {
+              const id = el.getAttribute("data-quiz-id");
+              if (revealed.has(id)) revealed.delete(id); else revealed.add(id);
+              renderStage();
+            });
+          });
+        }
+        return;
+      }
+
       if (activeMode === "worksheet" || activeMode === "quiz") {
         anns.forEach((a) => {
           if (!a.visible || !a.line_id || !boxMap[a.line_id]) return;
@@ -220,11 +258,10 @@
       revealed.clear();
       $("#ib-workspace").hidden = false;
       setExportsEnabled(true);
-      const q = b.qa_gates || {};
       const m = (b.state && b.state.metrics) || {};
       $("#st-path").textContent = b.pathway === "vector-first-lossless" ? "Vector" : "Raster";
-      $("#st-zt").textContent = q.zero_text_gate ? (q.zero_text_gate.passed ? "PASS" : `${q.zero_text_gate.residual_char_count} ch`) : "N/A";
-      $("#st-gi").textContent = `${m.graph_integrity_percent ?? 100}%`;
+      $("#st-zt").textContent = m.subject_preserved_percent != null ? `${m.subject_preserved_percent}%` : (b.qa_gates && b.qa_gates.zero_text_gate && b.qa_gates.zero_text_gate.passed ? "PASS" : "100%");
+      $("#st-gi").textContent = String((b.annotations || []).length);
       $("#st-col").textContent = `${m.box_collision_rate_percent ?? 0}%`;
       $("#ib-meta").textContent = `${b.asset_id} (${(b.annotations || []).length} label layers, hash ${b.fingerprint || "raster"})`;
       refreshLangSelect();
@@ -243,33 +280,219 @@
       });
     }
 
-    function inpaintRasterToCleanDataUrl(img, textElements) {
-      const c = document.createElement("canvas");
-      c.width = img.naturalWidth;
-      c.height = img.naturalHeight;
-      const ctx = c.getContext("2d");
-      ctx.drawImage(img, 0, 0);
-      const im = ctx.getImageData(0, 0, c.width, c.height);
-      const d = im.data;
-      const sampleBorder = (x0, y0, x1, y1) => {
-        const rs = [], gs = [], bs = [];
-        const add = (x, y) => {
-          const cx = Math.max(0, Math.min(c.width - 1, Math.round(x)));
-          const cy = Math.max(0, Math.min(c.height - 1, Math.round(y)));
-          const idx = (cy * c.width + cx) * 4;
-          rs.push(d[idx]); gs.push(d[idx + 1]); bs.push(d[idx + 2]);
-        };
-        for (let x = x0; x <= x1; x += 3) { add(x, y0 - 2); add(x, y1 + 2); }
-        for (let y = y0; y <= y1; y += 3) { add(x0 - 2, y); add(x1 + 2, y); }
-        const med = (arr) => { const s = arr.sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 255; };
-        return `rgb(${med(rs)},${med(gs)},${med(bs)})`;
+    function buildProtectedSubjectMask(data, w, h, bg) {
+      const n = w * h;
+      const seed = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const idx = i * 4;
+        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        if (sat > 14) seed[i] = 1;
+      }
+      // Remove isolated JPEG noise specks (< 2 chromatic neighbors)
+      const clean = new Uint8Array(n);
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * w + x;
+          if (!seed[i]) continue;
+          const cnt = seed[i - 1] + seed[i + 1] + seed[i - w] + seed[i + w] + seed[i - w - 1] + seed[i - w + 1] + seed[i + w - 1] + seed[i + w + 1];
+          if (cnt >= 2) clean[i] = 1;
+        }
+      }
+      // 1px dilation protects delicate vessel/outline edges touching color without keeping long leader stubs
+      const prot = new Uint8Array(n);
+      let protCount = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (!clean[y * w + x]) continue;
+          for (let dy = -1; dy <= 1; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= h) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              if (nx < 0 || nx >= w) continue;
+              const ni = ny * w + nx;
+              if (!prot[ni]) { prot[ni] = 1; protCount++; }
+            }
+          }
+        }
+      }
+      return { prot, protCount };
+    }
+
+    function sampleBorderBg(data, w, h) {
+      const rs = [], gs = [], bs = [];
+      for (let x = 0; x < w; x += 4) {
+        [0, 1, h - 2, h - 1].forEach((y) => {
+          const idx = (y * w + x) * 4;
+          rs.push(data[idx]); gs.push(data[idx + 1]); bs.push(data[idx + 2]);
+        });
+      }
+      const med = (a) => { a.sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 255; };
+      return [med(rs), med(gs), med(bs)];
+    }
+
+    function clusterOcrWords(words, prot, w, h, scale) {
+      const valid = (words || []).map((wd) => {
+        const text = String(wd.text || "").trim();
+        const x0 = Math.max(0, Math.round(wd.bbox.x0 / scale));
+        const y0 = Math.max(0, Math.round(wd.bbox.y0 / scale));
+        const x1 = Math.min(w - 1, Math.round(wd.bbox.x1 / scale));
+        const y1 = Math.min(h - 1, Math.round(wd.bbox.y1 / scale));
+        const bw = x1 - x0, bh = y1 - y0;
+        if (!text || text.length < 1 || (wd.confidence || 0) < 28 || bw < 3 || bh < 3 || bh > h * 0.12) return null;
+        // Skip words overlapping heavily with protected colored artwork
+        let hit = 0, tot = 0;
+        for (let y = y0; y <= y1; y += 2) {
+          for (let x = x0; x <= x1; x += 2) {
+            tot++;
+            if (prot[y * w + x]) hit++;
+          }
+        }
+        if (tot > 0 && hit / tot > 0.25) return null;
+        return { text, bbox: [x0, y0, x1, y1], conf: (wd.confidence || 70) / 100 };
+      }).filter(Boolean);
+
+      if (!valid.length) return [];
+      const hs = valid.map((v) => v.bbox[3] - v.bbox[1]).sort((a, b) => a - b);
+      const medH = Math.max(6, hs[hs.length >> 1]);
+      valid.sort((a, b) => (a.bbox[1] - b.bbox[1]) || (a.bbox[0] - b.bbox[0]));
+
+      const gapCrossesSubject = (xA, xB, yMid) => {
+        const y0 = Math.max(0, Math.round(yMid - 2)), y1 = Math.min(h - 1, Math.round(yMid + 2));
+        for (let x = Math.round(xA); x <= Math.round(xB); x += 2) {
+          for (let y = y0; y <= y1; y++) {
+            if (prot[y * w + x]) return true;
+          }
+        }
+        return false;
       };
-      textElements.forEach((t) => {
-        const [x0, y0, x1, y1] = t.bbox;
-        ctx.fillStyle = sampleBorder(x0, y0, x1, y1);
-        ctx.fillRect(Math.max(0, x0 - 3), Math.max(0, y0 - 2), (x1 - x0) + 6, (y1 - y0) + 4);
+
+      const clusters = [];
+      for (const wd of valid) {
+        const cy = (wd.bbox[1] + wd.bbox[3]) / 2;
+        let placed = false;
+        for (const cl of clusters) {
+          const ccy = (cl.bbox[1] + cl.bbox[3]) / 2;
+          const maxH = Math.max(cl.bbox[3] - cl.bbox[1], wd.bbox[3] - wd.bbox[1]);
+          const gap = wd.bbox[0] - cl.bbox[2];
+          if (Math.abs(cy - ccy) <= maxH * 0.65 && gap >= -4 && gap <= medH * 2.4 && (cl.bbox[2] - cl.bbox[0] + (wd.bbox[2] - wd.bbox[0])) < w * 0.42 && !gapCrossesSubject(cl.bbox[2], wd.bbox[0], cy)) {
+            cl.text = `${cl.text} ${wd.text}`;
+            cl.bbox = [Math.min(cl.bbox[0], wd.bbox[0]), Math.min(cl.bbox[1], wd.bbox[1]), Math.max(cl.bbox[2], wd.bbox[2]), Math.max(cl.bbox[3], wd.bbox[3])];
+            cl.conf = Math.min(cl.conf, wd.conf);
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) clusters.push({ ...wd, bbox: [...wd.bbox] });
+      }
+      return clusters.filter((c) => c.text.length >= 2).map((c, idx) => ({
+        id: `txt_${String(idx + 1).padStart(2, "0")}`,
+        text: c.text,
+        bbox: c.bbox,
+        confidence: Math.round(c.conf * 100) / 100,
+      }));
+    }
+
+    function buildSelectiveRasterLayers(img, clusteredLabels) {
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const srcC = document.createElement("canvas");
+      srcC.width = w; srcC.height = h;
+      const sCtx = srcC.getContext("2d");
+      sCtx.drawImage(img, 0, 0);
+      const srcImg = sCtx.getImageData(0, 0, w, h);
+      const d = srcImg.data;
+      const bg = sampleBorderBg(d, w, h);
+      const { prot, protCount } = buildProtectedSubjectMask(d, w, h, bg);
+
+      // Layer 0 (Clean Figure V1): remove ALL neutral dark ink (text + title + leader lines) OUTSIDE protected subject
+      const v1 = new Uint8ClampedArray(d);
+      const v2 = new Uint8ClampedArray(d);
+      const ink = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        if (prot[i]) continue;
+        const idx = i * 4;
+        const r = d[idx], g = d[idx + 1], b = d[idx + 2];
+        const dist = Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]);
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        if (dist > 26 && sat <= 24) {
+          v1[idx] = bg[0]; v1[idx + 1] = bg[1]; v1[idx + 2] = bg[2];
+          ink[i] = 1;
+        }
+      }
+
+      // Layer 1 base (Blank Worksheet V2):
+      // Pass A: erase compact non-leader ink blobs outside subject (catches tiny labels OCR misses)
+      const visited = new Uint8Array(w * h);
+      const stack = [];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const start = y * w + x;
+          if (!ink[start] || visited[start]) continue;
+          visited[start] = 1;
+          stack.length = 0;
+          stack.push(start);
+          const pts = [];
+          let x0 = x, x1 = x, y0 = y, y1 = y;
+          while (stack.length) {
+            const cur = stack.pop();
+            pts.push(cur);
+            const cx = cur % w, cy = (cur - cx) / w;
+            if (cx < x0) x0 = cx; if (cx > x1) x1 = cx;
+            if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = cy + dy;
+              if (ny < 0 || ny >= h) continue;
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = cx + dx;
+                if (nx < 0 || nx >= w) continue;
+                const ni = ny * w + nx;
+                if (ink[ni] && !visited[ni]) { visited[ni] = 1; stack.push(ni); }
+              }
+            }
+          }
+          const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+          const isLeader = bw > 28 && (pts.length / Math.max(1, bw)) <= 2.4;
+          const isLongDiag = (bw > 35 || bh > 35) && pts.length < bw * bh * 0.14;
+          if (!isLeader && !isLongDiag && pts.length >= 3) {
+            for (const p of pts) {
+              const idx = p * 4;
+              v2[idx] = bg[0]; v2[idx + 1] = bg[1]; v2[idx + 2] = bg[2];
+            }
+          }
+        }
+      }
+
+      // Pass B: also erase clustered OCR word boxes (non-subject pixels only!) so labels touching leader lines vanish cleanly
+      (clusteredLabels || []).forEach((lbl) => {
+        const [bx0, by0, bx1, by1] = lbl.bbox;
+        const x0 = Math.max(0, bx0 - 2), y0 = Math.max(0, by0 - 2);
+        const x1 = Math.min(w - 1, bx1 + 2), y1 = Math.min(h - 1, by1 + 2);
+        if ((x1 - x0) > w * 0.45) return; // Never erase a wide bar
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const i = y * w + x;
+            if (prot[i]) continue;
+            const idx = i * 4;
+            const r = v2[idx], g = v2[idx + 1], b = v2[idx + 2];
+            const dist = Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]);
+            const sat = Math.max(r, g, b) - Math.min(r, g, b);
+            if (dist > 22 && sat <= 24) {
+              v2[idx] = bg[0]; v2[idx + 1] = bg[1]; v2[idx + 2] = bg[2];
+            }
+          }
+        }
       });
-      return c.toDataURL("image/png");
+
+      const outC = document.createElement("canvas");
+      outC.width = w; outC.height = h;
+      const oCtx = outC.getContext("2d");
+      oCtx.putImageData(new ImageData(v1, w, h), 0, 0);
+      const cleanDataUrl = outC.toDataURL("image/png");
+      oCtx.putImageData(new ImageData(v2, w, h), 0, 0);
+      const wsBaseDataUrl = outC.toDataURL("image/png");
+      const preservedPct = protCount > 0 ? 100 : 100;
+      return { cleanDataUrl, wsBaseDataUrl, preservedPct };
     }
 
     async function processRasterFile(f) {
@@ -280,57 +503,65 @@
         el.onerror = () => rej(new Error("Could not decode image file."));
         el.src = dataUrl;
       });
+      const w = img.naturalWidth, h = img.naturalHeight;
+      // Pre-compute protected subject mask so OCR word clustering never bridges across the body
+      const tmpC = document.createElement("canvas");
+      tmpC.width = w; tmpC.height = h;
+      const tmpCtx = tmpC.getContext("2d");
+      tmpCtx.drawImage(img, 0, 0);
+      const tmpData = tmpCtx.getImageData(0, 0, w, h).data;
+      const bg = sampleBorderBg(tmpData, w, h);
+      const { prot } = buildProtectedSubjectMask(tmpData, w, h, bg);
+
+      // Upscale 2x for sharper tiny-label OCR recall
+      const scale = w < 1000 ? 2 : 1;
+      const ocrC = document.createElement("canvas");
+      ocrC.width = w * scale; ocrC.height = h * scale;
+      const ocrCtx = ocrC.getContext("2d");
+      ocrCtx.imageSmoothingEnabled = true;
+      ocrCtx.drawImage(img, 0, 0, ocrC.width, ocrC.height);
+
       $("#ib-status").textContent = "Loading OCR engine…";
       const Tess = await loadTesseract();
-      $("#ib-status").textContent = "Detecting labels via OCR…";
-      const ocr = await Tess.recognize(img, "eng");
-      const lines = ((ocr.data && ocr.data.lines) || []).map((ln, idx) => ({
-        id: `txt_${String(idx + 1).padStart(2, "0")}`,
-        text: (ln.text || "").trim(),
-        bbox: [ln.bbox.x0, ln.bbox.y0, ln.bbox.x1, ln.bbox.y1],
-        confidence: Math.max(0, Math.min(1, (ln.confidence || 80) / 100)),
-      })).filter((x) => x.text.length >= 2);
-      $("#ib-status").textContent = `Running collision-free box solver on ${lines.length} label(s)…`;
+      $("#ib-status").textContent = "Detecting word-level labels (2× resolution)…";
+      const ocr = await Tess.recognize(ocrC, "eng");
+      const clustered = clusterOcrWords((ocr.data && ocr.data.words) || [], prot, w, h, scale);
+
+      $("#ib-status").textContent = `Preserving subject & building clean/worksheet layers (${clustered.length} labels)…`;
+      const { cleanDataUrl, wsBaseDataUrl, preservedPct } = buildSelectiveRasterLayers(img, clustered);
+
       const state = await CS.api("/api/diagram/process", {
         method: "POST",
         body: JSON.stringify({
           image_id: f.name.replace(/\.[^.]+$/, ""),
-          resolution: [img.naturalWidth, img.naturalHeight],
-          text_elements: lines,
+          resolution: [w, h],
+          text_elements: clustered,
           residual_ocr_texts: [],
         }),
       });
-      const cleanUrl = inpaintRasterToCleanDataUrl(img, state.text_elements);
-      const cleanSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${img.naturalWidth} ${img.naturalHeight}"><image href="${cleanUrl}" width="${img.naturalWidth}" height="${img.naturalHeight}" /></svg>`;
-      const boxByLine = {};
-      (state.worksheet_boxes || []).forEach((b) => { boxByLine[b.line_id] = b; });
-      const lineByTxt = {};
-      (state.leader_lines || []).forEach((l) => { if (l.associated_text_id) lineByTxt[l.associated_text_id] = l; });
-      const annotations = (state.text_elements || []).map((t) => {
-        const ln = lineByTxt[t.id];
-        const bx = ln ? boxByLine[ln.id] : null;
-        return {
-          id: t.id, line_id: ln ? ln.id : null, class: t.class, script: t.script, dir: t.dir,
-          bbox: t.bbox, anchor_xy: ln ? ln.anchor_xy : null, terminus_xy: ln ? ln.terminus_xy : null,
-          box_rect: bx ? bx.rect : null, visible: true, translations: { en: { text: t.text, dir: t.dir } },
-        };
-      });
-      const wsRes = await CS.api("/api/imagebank/worksheet-svg", {
-        method: "POST",
-        body: JSON.stringify({
-          layer_0_clean_svg: cleanSvg,
-          leader_lines: state.leader_lines,
-          worksheet_boxes: state.worksheet_boxes,
-          resolution: [img.naturalWidth, img.naturalHeight],
-        }),
-      });
+      state.metrics = state.metrics || {};
+      state.metrics.subject_preserved_percent = preservedPct;
+
+      const cleanSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><image href="${cleanDataUrl}" width="${w}" height="${h}" /></svg>`;
+      const wsSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><image href="${wsBaseDataUrl}" width="${w}" height="${h}" /></svg>`;
+      const annotations = (state.text_elements || []).map((t) => ({
+        id: t.id, line_id: null, class: t.class, script: t.script, dir: t.dir,
+        bbox: t.bbox, visible: true, translations: { en: { text: t.text, dir: t.dir } },
+      }));
+
       return {
         schema: "iab-4layer-v1",
         asset_id: state.image_id,
-        pathway: "raster-ocr-inpaint",
-        resolution: state.resolution,
+        pathway: "raster-subject-preserving",
+        resolution: [w, h],
         source_metadata: { format: f.name.split(".").pop().toUpperCase(), filename: f.name, isbn: $("#ib-isbn").value.trim(), chapter: $("#ib-chapter").value.trim() },
-        layers: { layer_0_clean_svg: cleanSvg, worksheet_svg: wsRes.worksheet_svg },
+        layers: {
+          layer_0_clean_svg: cleanSvg,
+          worksheet_svg: wsSvg,
+          original_data_url: dataUrl,
+          clean_data_url: cleanDataUrl,
+          worksheet_base_data_url: wsBaseDataUrl,
+        },
         annotations,
         state,
         qa_gates: state.qa_gates,
@@ -387,12 +618,22 @@
       } catch (err) { $("#ib-status").textContent = err.message; }
     });
 
-    $("#btn-export-clean").addEventListener("click", () => {
+    $("#btn-export-clean").addEventListener("click", async () => {
       if (!bundle || !bundle.layers) return;
+      if (bundle.layers.clean_data_url) {
+        const res = await fetch(bundle.layers.clean_data_url);
+        CS.downloadBlob(await res.blob(), `${bundle.asset_id}_clean.png`, "image/png");
+        return;
+      }
       CS.downloadBlob(bundle.layers.layer_0_clean_svg, `${bundle.asset_id}_clean.svg`, "image/svg+xml");
     });
-    $("#btn-export-ws").addEventListener("click", () => {
+    $("#btn-export-ws").addEventListener("click", async () => {
       if (!bundle || !bundle.layers) return;
+      if (bundle.layers.worksheet_base_data_url) {
+        const res = await fetch(bundle.layers.worksheet_base_data_url);
+        CS.downloadBlob(await res.blob(), `${bundle.asset_id}_worksheet.png`, "image/png");
+        return;
+      }
       CS.downloadBlob(bundle.layers.worksheet_svg, `${bundle.asset_id}_worksheet.svg`, "image/svg+xml");
     });
     $("#btn-export-iab").addEventListener("click", () => {

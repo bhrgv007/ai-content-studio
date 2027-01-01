@@ -461,6 +461,10 @@ p { margin: 0 0 var(--space-sm); }
   border: var(--rule-bar) solid var(--color-ink);
   background: var(--color-paper-2);
 }
+@media (max-width: 640px) {
+  .seg-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .seg-group .seg { border-bottom: var(--rule-hair) solid var(--color-ink); }
+}
 .cw-form { display: grid; gap: var(--space-sm); }
 .field-label {
   display: block;
