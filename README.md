@@ -4,14 +4,15 @@
 
 Modular publishing production & QA studio deployed live at **https://ai-content-studio-two-woad.vercel.app**.
 
-## Pages (15 Segregated Tools)
+## Pages (16 Segregated Tools)
 
 ### Publisher Core
-- `/` — Studio Home, shared active source uploader (13 formats), OpenAPI 3.1 link, MCP manifest, measured telemetry, activity log
+- `/` — Studio Home, single & multi-file batch router (18 extensions), OpenAPI 3.1, MCP manifest, live telemetry & infra strip
+- `/orchestrator.html` — Agentic Orchestrator linking 6 live tools in a goal-driven DAG with step trace & unified EPUB/WebVTT/JSON deliverables
 - `/qa.html` — QA Gate (`20/20` planted-error benchmark, pair word diff, 13-check Web/HTML audit, QA JSON export)
 - `/figure.html` — Figure Studio (4-step Find → Approve → Build → Check pipeline, OCR + heuristic classifier, PNG/JSON export)
-- `/imagebank.html` — 4-Layer Interactive Image Bank (lossless SVG stripping, raster OCR + Canvas inpainting, 1D collision-free blank worksheet box solver, multilingual RTL label swapping, `.iab` / SVG / PPTX export)
-- `/convert.html` — Universal 13-format bidirectional converter (`DOCX ↔ PDF ↔ PPTX ↔ EPUB 3.3 ↔ HTML ↔ JATS XML ↔ MD ↔ TXT ↔ JSON ↔ CSV ↔ RST ↔ TeX ↔ RTF`) + EPUB repair
+- `/imagebank.html` — 4-Layer Interactive Image Bank (lossless SVG stripping, **in-browser `leader_net.onnx`**, **Uberon `ontology.sqlite`**, **132-term 8-language `termbase.tsv`**, **PAV layout solver**, **8 strict QA gates**, optional Nano Banana / FLUX / Qwen AI Restore, `.iab` / SVG / PNG / PPTX export)
+- `/convert.html` — Universal 13-format bidirectional converter with orientation-aware PDF/EPUB extraction (`MediaBox` + `Rotate` + embedded images) & EPUB repair
 - `/jats.html` — Drag-and-drop DOCX → JATS 1.3 XML tagger & structural validator (`ElementTree`, not full NISO XSD)
 - `/regulatory.html` — Regulatory amendment impact tracker & side-by-side redline drafter
 
@@ -36,6 +37,7 @@ Modular publishing production & QA studio deployed live at **https://ai-content-
 ## Local Verification
 ```bash
 python3 tests/test_engines.py
+python3 tests/validate_exports.py
 python3 ml/unseen_figures_eval.py
 python3 tests/e2e_smoke.py https://ai-content-studio-two-woad.vercel.app
 ```

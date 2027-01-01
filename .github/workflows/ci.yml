@@ -19,6 +19,8 @@ jobs:
           node-version: "20"
       - name: Run engine & round-trip tests
         run: python3 tests/test_engines.py
+      - name: Validate exported EPUB 3.3, SCORM, QTI 2.1, PPTX & WebVTT
+        run: python3 tests/validate_exports.py
       - name: Run unseen figures eval
         run: python3 ml/unseen_figures_eval.py
       - name: Check JS & smoke test syntax
