@@ -51,7 +51,7 @@ if str(ROOT) not in sys.path:
 
 from engines.ask_engine import ask_book, generate_quiz_me, get_insights
 from engines.audio_engine import check_claims_against_source, get_audio_overview
-from engines.llm_adapter import chat_json, test_connection as test_llm_connection
+from engines.llm_adapter import chat_json, edit_image_via_llm, test_connection as test_llm_connection
 from engines.auth import auth_status, authenticate_header, has_role
 from engines.storage import storage_mode
 from engines.telemetry import get_telemetry_summary, record_llm_telemetry
@@ -123,6 +123,7 @@ _LLM_PATHS = {
     "/api/canon/build",
     "/api/canon/check",
     "/api/imagebank/translate",
+    "/api/imagebank/ai-restore",
     "/api/ask",
 }
 
@@ -371,6 +372,7 @@ class handler(BaseHTTPRequestHandler):
                             "/api/diagram/process": {"post": {"summary": "Run modular multilingual diagram pipeline (Modules 1, 2, 4, 5)"}},
                             "/api/imagebank/ingest": {"post": {"summary": "Lossless SVG stripper or EPUB/DOCX/PPTX figure extractor into 4-layer .iab bundle"}},
                             "/api/imagebank/translate": {"post": {"summary": "Translate Image Bank labels with automatic RTL detection"}},
+                            "/api/imagebank/ai-restore": {"post": {"summary": "Optional generative image edit (Nano Banana / Gemini Flash Image via OpenRouter) for natural V1 Clean or V2 Blank Worksheet"}},
                             "/api/imagebank/export-pptx": {"post": {"summary": "Export editable PowerPoint (.pptx) deck for an Image Bank plate"}},
                             "/api/imagebank/worksheet-svg": {"post": {"summary": "Render style-matched V2 Blank Worksheet SVG with collision-free boxes"}},
                             "/api/overview": {"get": {"summary": "Studio overview and activity log"}},
@@ -944,6 +946,34 @@ class handler(BaseHTTPRequestHandler):
                 record_llm_telemetry("imagebank", res.get("telemetry"))
                 _log_activity("imagebank-engine", "imagebank", "translate", f"Translated {len(annotations)} label(s) to {target_lang}.")
                 self._send_json(200, res)
+
+            elif path == "/api/imagebank/ai-restore":
+                mode = str(body.get("mode") or "clean").lower()
+                img_url = str(body.get("image_data_url") or "")
+                img_model = str(body.get("image_model") or "google/gemini-2.5-flash-image-preview").strip()
+                if mode == "worksheet":
+                    prompt = (
+                        "Edit this educational diagram into a clean blank student worksheet. "
+                        "Remove ALL text labels, titles, captions, and watermarks cleanly. "
+                        "Keep the exact illustration, colors, anatomy, proportions, background, and EVERY leader line and pointer dot in their exact positions. "
+                        "At the outer end of each leader line, draw a neat, uniform, empty white rectangular box with a thin dark border. "
+                        "Do not overlap any boxes and do not add any text anywhere."
+                    )
+                else:
+                    prompt = (
+                        "Edit this educational diagram into a completely clean unlabeled master figure. "
+                        "Remove ALL text labels, titles, captions, watermarks, pointer dots, arrows, and leader lines cleanly. "
+                        "Reconstruct and preserve the exact underlying illustration, anatomy, vessels, shading, colors, outlines, and solid clean background naturally with zero distortion or leftover stripes."
+                    )
+                res = edit_image_via_llm(
+                    image_data_url=img_url,
+                    prompt=prompt,
+                    user_cfg=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                    image_model=img_model,
+                )
+                record_llm_telemetry("imagebank_ai", res.get("telemetry"))
+                _log_activity("imagebank-engine", "imagebank", f"ai_restore_{mode}", f"Generated natural {mode} image via {res['model']}.")
+                self._send_json(200, {"mode": mode, "model": res["model"], "image_data_url": res["image_data_url"], "note": res["note"]})
 
             elif path == "/api/imagebank/worksheet-svg":
                 res_pair = body.get("resolution") if isinstance(body.get("resolution"), list) and len(body["resolution"]) == 2 else [1200, 900]

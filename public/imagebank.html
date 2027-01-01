@@ -76,6 +76,8 @@
               <option value="Japanese">Japanese</option>
             </select>
             <button type="button" class="btn btn--small" id="btn-translate">Translate</button>
+            <button type="button" class="btn btn--small" id="btn-ai-clean" hidden>AI Clean</button>
+            <button type="button" class="btn btn--small btn--primary" id="btn-ai-ws" hidden>AI Worksheet</button>
           </div>
         </div>
         <div id="ib-stage" class="box" style="margin-top:var(--space-sm);overflow:auto;min-height:280px" aria-label="Interactive diagram viewport"></div>
@@ -168,14 +170,17 @@
         const wsSrc = showLeaders ? (bundle.layers.worksheet_base_data_url || bundle.layers.clean_data_url) : bundle.layers.clean_data_url;
         let overlay = "";
         if (activeMode === "quiz") {
-          anns.forEach((a) => {
-            if (!a.visible) return;
-            const [x0, y0, x1, y1] = a.bbox || [0, 0, 40, 16];
-            const bw = Math.max(44, x1 - x0 + 6), bh = Math.max(18, y1 - y0 + 4);
+          const boxes = (bundle.state && bundle.state.worksheet_boxes) || [];
+          const byId = {};
+          anns.forEach((a) => { byId[a.id] = a; });
+          boxes.forEach((bx) => {
+            const a = byId[bx.text_id];
+            if (!a || !a.visible) return;
+            const [x, y, bw, bh] = bx.rect;
             const tr = (a.translations || {})[activeLang] || (a.translations || {}).en || {};
             const isRev = revealed.has(a.id);
-            overlay += `<g data-quiz-id="${CS.esc(a.id)}" style="cursor:pointer"><rect x="${x0 - 3}" y="${y0 - 2}" width="${bw}" height="${bh}" fill="${isRev ? "#ffffff" : "rgba(255,255,255,0.9)"}" stroke="#1a1a1a" stroke-width="1.2" />`;
-            if (isRev) overlay += `<text x="${x0 + (bw - 6) / 2}" y="${y0 + bh / 2 + 2}" text-anchor="middle" direction="${tr.dir || "ltr"}" font-family="inherit" font-size="${Math.min(fSize, Math.max(8, bh - 4))}">${CS.esc(tr.text || "")}</text>`;
+            overlay += `<g data-quiz-id="${CS.esc(a.id)}" style="cursor:pointer"><rect x="${x}" y="${y}" width="${bw}" height="${bh}" fill="${isRev ? "#ffffff" : "rgba(255,255,255,0.92)"}" stroke="#1a1a1a" stroke-width="1.2" />`;
+            if (isRev) overlay += `<text x="${x + bw / 2}" y="${y + bh / 2 + 3}" text-anchor="middle" direction="${tr.dir || "ltr"}" font-family="inherit" font-size="${Math.min(fSize, Math.max(8, bh - 6))}">${CS.esc(tr.text || "")}</text>`;
             overlay += "</g>";
           });
         }
@@ -265,6 +270,9 @@
       $("#st-col").textContent = `${m.box_collision_rate_percent ?? 0}%`;
       $("#ib-meta").textContent = `${b.asset_id} (${(b.annotations || []).length} label layers, hash ${b.fingerprint || "raster"})`;
       refreshLangSelect();
+      const showAi = Boolean(b.pathway && b.pathway.startsWith("raster") && b.layers && b.layers.original_data_url);
+      $("#btn-ai-clean").hidden = !showAi;
+      $("#btn-ai-ws").hidden = !showAi;
       renderRows();
       renderStage();
     }
@@ -287,7 +295,7 @@
         const idx = i * 4;
         const r = data[idx], g = data[idx + 1], b = data[idx + 2];
         const sat = Math.max(r, g, b) - Math.min(r, g, b);
-        if (sat > 14) seed[i] = 1;
+        if (sat > 10) seed[i] = 1;
       }
       // Remove isolated JPEG noise specks (< 2 chromatic neighbors)
       const clean = new Uint8Array(n);
@@ -299,12 +307,26 @@
           if (cnt >= 2) clean[i] = 1;
         }
       }
-      // 1px dilation protects delicate vessel/outline edges touching color without keeping long leader stubs
+      // Bridge horizontal gaps up to 16px inside limbs/torso/hands so neutral outlines never break
+      const closed = new Uint8Array(clean);
+      for (let y = 0; y < h; y++) {
+        let last = -100;
+        const rowOff = y * w;
+        for (let x = 0; x < w; x++) {
+          if (clean[rowOff + x]) {
+            if (x - last > 1 && x - last <= 16) {
+              for (let xx = last + 1; xx < x; xx++) closed[rowOff + xx] = 1;
+            }
+            last = x;
+          }
+        }
+      }
+      // 1px dilation protects delicate vessel/outline edges touching color
       const prot = new Uint8Array(n);
       let protCount = 0;
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
-          if (!clean[y * w + x]) continue;
+          if (!closed[y * w + x]) continue;
           for (let dy = -1; dy <= 1; dy++) {
             const ny = y + dy;
             if (ny < 0 || ny >= h) continue;
@@ -405,59 +427,83 @@
       const bg = sampleBorderBg(d, w, h);
       const { prot, protCount } = buildProtectedSubjectMask(d, w, h, bg);
 
-      // Layer 0 (Clean Figure V1): remove ALL neutral dark ink (text + title + leader lines) OUTSIDE protected subject
+      // Layer 0 (Clean Figure V1):
+      //   - Outside subject: remove ALL neutral dark ink (text + title + leader lines)
+      //   - Inside subject: heal thin 1-2px horizontal dark neutral leader stripes via vertical interpolation
       const v1 = new Uint8ClampedArray(d);
       const v2 = new Uint8ClampedArray(d);
       const ink = new Uint8Array(w * h);
-      for (let i = 0; i < w * h; i++) {
-        if (prot[i]) continue;
-        const idx = i * 4;
-        const r = d[idx], g = d[idx + 1], b = d[idx + 2];
-        const dist = Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]);
-        const sat = Math.max(r, g, b) - Math.min(r, g, b);
-        if (dist > 26 && sat <= 24) {
-          v1[idx] = bg[0]; v1[idx + 1] = bg[1]; v1[idx + 2] = bg[2];
-          ink[i] = 1;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const idx = i * 4;
+          const r = d[idx], g = d[idx + 1], b = d[idx + 2];
+          const dist = Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]);
+          const sat = Math.max(r, g, b) - Math.min(r, g, b);
+          if (!prot[i]) {
+            if (dist > 20 && sat <= 24) {
+              v1[idx] = bg[0]; v1[idx + 1] = bg[1]; v1[idx + 2] = bg[2];
+            }
+            if (dist > 26 && sat <= 24) ink[i] = 1;
+          } else if (sat <= 16 && (r + g + b) < 520 && y >= 2 && y < h - 2) {
+            const aIdx = ((y - 2) * w + x) * 4;
+            const bIdx = ((y + 2) * w + x) * 4;
+            const lum = r + g + b;
+            const aLum = d[aIdx] + d[aIdx + 1] + d[aIdx + 2];
+            const bLum = d[bIdx] + d[bIdx + 1] + d[bIdx + 2];
+            if (aLum > lum + 95 && bLum > lum + 95) {
+              v1[idx] = (d[aIdx] + d[bIdx]) >> 1;
+              v1[idx + 1] = (d[aIdx + 1] + d[bIdx + 1]) >> 1;
+              v1[idx + 2] = (d[aIdx + 2] + d[bIdx + 2]) >> 1;
+            }
+          }
         }
       }
 
       // Layer 1 base (Blank Worksheet V2):
-      // Pass A: erase compact non-leader ink blobs outside subject (catches tiny labels OCR misses)
-      const visited = new Uint8Array(w * h);
-      const stack = [];
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const start = y * w + x;
-          if (!ink[start] || visited[start]) continue;
-          visited[start] = 1;
-          stack.length = 0;
-          stack.push(start);
-          const pts = [];
-          let x0 = x, x1 = x, y0 = y, y1 = y;
-          while (stack.length) {
-            const cur = stack.pop();
-            pts.push(cur);
-            const cx = cur % w, cy = (cur - cx) / w;
-            if (cx < x0) x0 = cx; if (cx > x1) x1 = cx;
-            if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
-            for (let dy = -1; dy <= 1; dy++) {
-              const ny = cy + dy;
-              if (ny < 0 || ny >= h) continue;
-              for (let dx = -1; dx <= 1; dx++) {
-                const nx = cx + dx;
-                if (nx < 0 || nx >= w) continue;
-                const ni = ny * w + nx;
-                if (ink[ni] && !visited[ni]) { visited[ni] = 1; stack.push(ni); }
-              }
+      // Detach & erase text glyphs using vertical stroke height + multi-row glyph density (preserves thin leader lines!)
+      const isText = new Uint8Array(w * h);
+      for (let y = 4; y < h - 4; y++) {
+        for (let x = 6; x < w - 6; x++) {
+          const i = y * w + x;
+          if (!ink[i]) continue;
+          let vUp = 0;
+          while (y - vUp > 0 && ink[(y - vUp - 1) * w + x] && vUp < 8) vUp++;
+          let vDn = 0;
+          while (y + vDn < h - 1 && ink[(y + vDn + 1) * w + x] && vDn < 8) vDn++;
+          const vRun = vUp + vDn + 1;
+          let rowsWithInk = 0;
+          for (let yy = y - 4; yy <= y + 4; yy++) {
+            const off = yy * w;
+            for (let xx = x - 3; xx <= x + 3; xx++) {
+              if (ink[off + xx]) { rowsWithInk++; break; }
             }
           }
-          const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-          const isLeader = bw > 28 && (pts.length / Math.max(1, bw)) <= 2.4;
-          const isLongDiag = (bw > 35 || bh > 35) && pts.length < bw * bh * 0.14;
-          if (!isLeader && !isLongDiag && pts.length >= 3) {
-            for (const p of pts) {
-              const idx = p * 4;
-              v2[idx] = bg[0]; v2[idx + 1] = bg[1]; v2[idx + 2] = bg[2];
+          let totBox = 0;
+          for (let yy = y - 4; yy <= y + 4; yy++) {
+            const off = yy * w;
+            for (let xx = x - 6; xx <= x + 6; xx++) totBox += ink[off + xx];
+          }
+          if (vRun >= 4 || (rowsWithInk >= 5 && totBox >= 14)) isText[i] = 1;
+        }
+      }
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          if (prot[i] || !isText[i]) continue;
+          for (let dy = -1; dy <= 1; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= h) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              if (nx < 0 || nx >= w) continue;
+              const ni = ny * w + nx;
+              if (prot[ni]) continue;
+              const nIdx = ni * 4;
+              const sat = Math.max(d[nIdx], d[nIdx + 1], d[nIdx + 2]) - Math.min(d[nIdx], d[nIdx + 1], d[nIdx + 2]);
+              if (sat <= 24) {
+                v2[nIdx] = bg[0]; v2[nIdx + 1] = bg[1]; v2[nIdx + 2] = bg[2];
+              }
             }
           }
         }
@@ -640,6 +686,33 @@
       if (!bundle) return;
       CS.downloadBlob(JSON.stringify(bundle, null, 2), `${bundle.asset_id}.iab.json`, "application/json");
     });
+    async function runAiRestore(mode) {
+      if (!bundle || !bundle.layers || !bundle.layers.original_data_url) return;
+      $("#ib-status").textContent = `Generating natural ${mode} image via AI model…`;
+      try {
+        const res = await CS.api("/api/imagebank/ai-restore", {
+          method: "POST",
+          body: JSON.stringify({
+            mode,
+            image_data_url: bundle.layers.original_data_url,
+            llm_config: CS.getLlmConfig(),
+          }),
+        });
+        if (mode === "clean") {
+          bundle.layers.clean_data_url = res.image_data_url;
+          activeMode = "clean";
+        } else {
+          bundle.layers.worksheet_base_data_url = res.image_data_url;
+          activeMode = "worksheet";
+        }
+        $$("#view-modes .seg").forEach((x) => x.classList.toggle("is-selected", x.dataset.mode === activeMode));
+        renderStage();
+        $("#ib-status").textContent = `Generated natural ${mode} figure via ${res.model}.`;
+      } catch (err) { $("#ib-status").textContent = err.message; }
+    }
+    $("#btn-ai-clean").addEventListener("click", () => runAiRestore("clean"));
+    $("#btn-ai-ws").addEventListener("click", () => runAiRestore("worksheet"));
+
     $("#btn-export-pptx").addEventListener("click", async () => {
       if (!bundle) return;
       const res = await fetch("/api/imagebank/export-pptx", {

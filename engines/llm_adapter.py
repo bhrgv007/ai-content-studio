@@ -190,3 +190,104 @@ def test_connection(user_cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
         timeout=20,
     )
     return {"ok": True, "model": res["model"], "base_url": res["base_url"], "reply": res["data"]}
+
+
+def edit_image_via_llm(
+    *,
+    image_data_url: str,
+    prompt: str,
+    user_cfg: Optional[Dict[str, Any]] = None,
+    image_model: str = "google/gemini-2.5-flash-image-preview",
+    timeout: int = 90,
+) -> Dict[str, Any]:
+    """Call an OpenRouter-compatible multimodal image-editing model (e.g. Nano Banana / Gemini Flash Image).
+
+    Returns {"model", "telemetry", "image_data_url", "note"}.
+    """
+    cfg = resolve_llm_config(user_cfg)
+    if not cfg["api_key"]:
+        raise ValueError(
+            "No API key configured. Click 'Model key' in the top bar to enter an OpenRouter API key "
+            "(required for AI Clean / AI Worksheet image generation)."
+        )
+    if not str(image_data_url or "").startswith("data:image/"):
+        raise ValueError("Provide a valid base64 data:image/* URL.")
+
+    base = validate_base_url(cfg["base_url"])
+    url = f"{base}/chat/completions"
+    model = (image_model or "").strip() or "google/gemini-2.5-flash-image-preview"
+    payload = {
+        "model": model,
+        "modalities": ["image", "text"],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": image_data_url}},
+                ],
+            }
+        ],
+    }
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {cfg['api_key']}",
+    }
+    if "openrouter.ai" in base:
+        headers["HTTP-Referer"] = "https://ai-content-studio-two-woad.vercel.app"
+        headers["X-Title"] = "AI Content Studio"
+
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    t0 = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body_bytes = resp.read(16 * 1024 * 1024)
+            raw = json.loads(body_bytes.decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", errors="ignore")[:300]
+        if cfg["api_key"] and cfg["api_key"] in detail:
+            detail = detail.replace(cfg["api_key"], "[REDACTED]")
+        raise RuntimeError(f"Image model error ({err.code}): {detail}") from err
+    except Exception as exc:
+        msg = str(exc)
+        if cfg["api_key"] and cfg["api_key"] in msg:
+            msg = msg.replace(cfg["api_key"], "[REDACTED]")
+        raise RuntimeError(f"Image generation failed: {msg}") from exc
+
+    latency_ms = round((time.monotonic() - t0) * 1000)
+    usage = raw.get("usage") or {}
+    telemetry = {
+        "model": model,
+        "base_url": base,
+        "latency_ms": latency_ms,
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "completion_tokens": usage.get("completion_tokens"),
+        "total_tokens": usage.get("total_tokens"),
+    }
+
+    choices = raw.get("choices") or []
+    msg_obj = (choices[0].get("message") or {}) if choices else {}
+    out_url = ""
+    # OpenRouter returns generated images inside message.images[].image_url.url
+    for img_item in (msg_obj.get("images") or []):
+        candidate = (img_item.get("image_url") or {}).get("url") or img_item.get("url") or ""
+        if str(candidate).startswith("data:image/") or str(candidate).startswith("https://"):
+            out_url = str(candidate)
+            break
+    if not out_url:
+        content = msg_obj.get("content")
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "image_url":
+                    out_url = str((part.get("image_url") or {}).get("url") or "")
+                    if out_url:
+                        break
+    if not out_url:
+        raise RuntimeError("Model did not return an edited image. Ensure the selected model supports image output on OpenRouter (e.g. google/gemini-2.5-flash-image-preview).")
+
+    return {
+        "model": model,
+        "telemetry": telemetry,
+        "image_data_url": out_url,
+        "note": str(msg_obj.get("content") or "") if isinstance(msg_obj.get("content"), str) else "",
+    }
