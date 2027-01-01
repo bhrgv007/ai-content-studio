@@ -529,9 +529,16 @@ if __name__ == "__main__":
 
     # Real Uberon SQLite ontology lookup (Claude resources/ontology.sqlite)
     from engines.ontology import lookup_ontology
+    from engines.diagram_pipeline_engine import spread_pav
     ont_lsa = lookup_ontology("Left subclavian artery")
     assert ont_lsa and ont_lsa.get("fma") == "FMA:4694" and ont_lsa.get("uberon")
     assert lookup_ontology("NotARealAnatomicalTermXYZ") is None
-    print("DIAGRAM PIPELINE & INTERACTIVE IMAGE BANK PASS (multilingual scripts, 0% collisions, lossless SVG, PPTX, offline termbase + RTL, Uberon ontology)")
+
+    # Exact PAV isotonic regression spacing guarantee (zero overlap, order preserved)
+    sp = spread_pav([100.0, 102.0, 104.0, 200.0], [24.0, 24.0, 24.0, 24.0], 10.0)
+    assert all(sp[i + 1] - sp[i] >= 33.99 for i in range(len(sp) - 1))
+    assert len(dp["qa_gates"]["checks"]) == 8 and dp["qa_gates"]["passed"] is True
+    assert dp_res["qa_gates"]["passed"] is False
+    print("DIAGRAM PIPELINE & INTERACTIVE IMAGE BANK PASS (PAV layout, 8 QA gates, lossless SVG, PPTX, offline termbase + RTL, Uberon ontology)")
 
     print("ALL ENGINE TESTS PASSED")

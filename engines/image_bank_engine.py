@@ -159,6 +159,12 @@ def strip_svg_to_iab_bundle(
         ln = line_by_txt.get(t["id"])
         bx = box_by_line.get(ln["id"]) if ln else None
         ont = lookup_ontology(t["text"])
+        pre_tr = {"en": {"text": t["text"], "dir": t["dir"]}}
+        for lc in ("es", "de", "fr", "hi", "ar", "zh", "ja"):
+            hit = lookup_termbase(t["text"], lc)
+            if hit:
+                sd = detect_script_and_dir(hit)
+                pre_tr[lc] = {"text": hit, "dir": sd["dir"], "source": "termbase"}
         annotations.append({
             "id": t["id"],
             "line_id": ln["id"] if ln else None,
@@ -172,9 +178,7 @@ def strip_svg_to_iab_bundle(
             "terminus_xy": ln["terminus_xy"] if ln else None,
             "box_rect": bx["rect"] if bx else None,
             "visible": True,
-            "translations": {
-                "en": {"text": t["text"], "dir": t["dir"]},
-            },
+            "translations": pre_tr,
         })
 
     ET.register_namespace("", "http://www.w3.org/2000/svg")
