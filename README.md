@@ -2,12 +2,13 @@
 
 Modular publishing production & QA studio deployed live at **https://ai-content-studio-two-woad.vercel.app**.
 
-## Pages (14 Segregated Tools)
+## Pages (15 Segregated Tools)
 
-### Impelsys Publisher Core
-- `/` — Studio Home, shared active source uploader (13 formats), KAI/MCP contract, OpenAPI 3.1 link, measured telemetry, activity log
+### Publisher Core
+- `/` — Studio Home, shared active source uploader (13 formats), OpenAPI 3.1 link, MCP manifest, measured telemetry, activity log
 - `/qa.html` — QA Gate (`20/20` planted-error benchmark, pair word diff, 13-check Web/HTML audit, QA JSON export)
 - `/figure.html` — Figure Studio (4-step Find → Approve → Build → Check pipeline, OCR + heuristic classifier, PNG/JSON export)
+- `/imagebank.html` — 4-Layer Interactive Image Bank (lossless SVG stripping, raster OCR + Canvas inpainting, 1D collision-free blank worksheet box solver, multilingual RTL label swapping, `.iab` / SVG / PPTX export)
 - `/convert.html` — Universal 13-format bidirectional converter (`DOCX ↔ PDF ↔ PPTX ↔ EPUB 3.3 ↔ HTML ↔ JATS XML ↔ MD ↔ TXT ↔ JSON ↔ CSV ↔ RST ↔ TeX ↔ RTF`) + EPUB repair
 - `/jats.html` — Drag-and-drop DOCX → JATS 1.3 XML tagger & structural validator (`ElementTree`, not full NISO XSD)
 - `/regulatory.html` — Regulatory amendment impact tracker & side-by-side redline drafter
@@ -22,10 +23,12 @@ Modular publishing production & QA studio deployed live at **https://ai-content-
 - `/narrator.html` — Novel character voice sheet, IPA/phonetic guide & TTS reference audio
 - `/comic.html` — Comic speech-bubble OCR translator with character-length fit & canvas lettering
 
-## Security & Quality
-- HTTPS-only SSRF host allowlist in `engines/llm_adapter.py`
-- Origin-scoped CORS, `4 MB` payload guard (`HTTP 413`), and security headers on `GET`/`POST`/`HEAD`
-- Global browser-only **Model key** modal in `public/shared.js` (never committed to server/Git)
+## Security, Hardening & Cloud Adapters
+- HTTPS-only SSRF host allowlist, URL port/userinfo checks, 2 MB response cap, key redaction (`engines/llm_adapter.py`)
+- Zip-bomb limits (EPUB/DOCX/PPTX), PDF stream cap (`engines/core.py`), XXE/DTD blocking (`engines/jats_engine.py`)
+- Origin-scoped CORS, sanitized `Content-Disposition` filenames, `X-Request-Id`, per-IP LLM rate limiting, security headers on `GET`/`POST`/`HEAD`
+- Opt-in cloud adapters reported at `GET /api/infra/status`: Upstash Redis (`engines/storage.py`), Bearer RBAC (`engines/auth.py`), Blob/S3 & external worker (`engines/uploads.py`, `worker/docker-compose.yml`)
+- Procedural multilingual synthetic diagram generator: `ml/synthetic_diagram_generator.py`
 - GitHub Actions CI (`.github/workflows/ci.yml`), live smoke suite (`tests/e2e_smoke.py`), and Hallmark `sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`)
 
 ## Local Verification

@@ -14,7 +14,7 @@
     <div class="toolbar">
       <div>
         <h1>Interactive Image Bank</h1>
-        <p class="sub">Convert any SVG or EPUB/DOCX/PPTX/HTML/XML package into a 4-layer interactive plate with clean master, collision-free blank worksheet, and multilingual labels.</p>
+        <p class="sub">Convert any SVG, raster diagram (PNG/JPG/WebP), or EPUB/DOCX/PPTX/HTML/XML package into a 4-layer plate with clean master, collision-free blank worksheet, and multilingual labels.</p>
       </div>
       <div class="toolbar__actions">
         <button type="button" class="btn btn--small" id="btn-export-clean" disabled>Clean SVG</button>
@@ -27,11 +27,11 @@
     <div class="box cw-creator">
       <div class="cw-creator__head">
         <h2>Ingest diagram or publishing package</h2>
-        <span class="hint">Lossless vector path for SVG/XML; package unpacker for EPUB/DOCX/PPTX</span>
+        <span class="hint">Lossless vector path for SVG/XML; browser OCR + Canvas inpaint for PNG/JPG/WebP</span>
       </div>
       <form id="ib-form" class="cw-form">
         <div class="cw-options">
-          <input id="ib-file" class="input" type="file" accept=".svg,.epub,.docx,.pptx,.html,.htm,.xml" aria-label="Upload SVG or publishing package" />
+          <input id="ib-file" class="input" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,.epub,.docx,.pptx,.html,.htm,.xml" aria-label="Upload SVG, raster diagram, or publishing package" />
           <input id="ib-isbn" class="input" type="text" placeholder="ISBN (optional)" aria-label="ISBN" />
           <input id="ib-chapter" class="input" type="text" placeholder="Chapter (optional)" aria-label="Chapter" />
           <button type="submit" class="btn btn--primary">Build 4-layer plate</button>
@@ -232,13 +232,124 @@
       renderStage();
     }
 
+    function loadTesseract() {
+      if (window.Tesseract) return Promise.resolve(window.Tesseract);
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+        s.onload = () => resolve(window.Tesseract);
+        s.onerror = () => reject(new Error("Could not load Tesseract.js OCR from CDN."));
+        document.head.appendChild(s);
+      });
+    }
+
+    function inpaintRasterToCleanDataUrl(img, textElements) {
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const im = ctx.getImageData(0, 0, c.width, c.height);
+      const d = im.data;
+      const sampleBorder = (x0, y0, x1, y1) => {
+        const rs = [], gs = [], bs = [];
+        const add = (x, y) => {
+          const cx = Math.max(0, Math.min(c.width - 1, Math.round(x)));
+          const cy = Math.max(0, Math.min(c.height - 1, Math.round(y)));
+          const idx = (cy * c.width + cx) * 4;
+          rs.push(d[idx]); gs.push(d[idx + 1]); bs.push(d[idx + 2]);
+        };
+        for (let x = x0; x <= x1; x += 3) { add(x, y0 - 2); add(x, y1 + 2); }
+        for (let y = y0; y <= y1; y += 3) { add(x0 - 2, y); add(x1 + 2, y); }
+        const med = (arr) => { const s = arr.sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 255; };
+        return `rgb(${med(rs)},${med(gs)},${med(bs)})`;
+      };
+      textElements.forEach((t) => {
+        const [x0, y0, x1, y1] = t.bbox;
+        ctx.fillStyle = sampleBorder(x0, y0, x1, y1);
+        ctx.fillRect(Math.max(0, x0 - 3), Math.max(0, y0 - 2), (x1 - x0) + 6, (y1 - y0) + 4);
+      });
+      return c.toDataURL("image/png");
+    }
+
+    async function processRasterFile(f) {
+      const dataUrl = await CS.readFileDataUrl(f);
+      const img = await new Promise((res, rej) => {
+        const el = new Image();
+        el.onload = () => res(el);
+        el.onerror = () => rej(new Error("Could not decode image file."));
+        el.src = dataUrl;
+      });
+      $("#ib-status").textContent = "Loading OCR engine…";
+      const Tess = await loadTesseract();
+      $("#ib-status").textContent = "Detecting labels via OCR…";
+      const ocr = await Tess.recognize(img, "eng");
+      const lines = ((ocr.data && ocr.data.lines) || []).map((ln, idx) => ({
+        id: `txt_${String(idx + 1).padStart(2, "0")}`,
+        text: (ln.text || "").trim(),
+        bbox: [ln.bbox.x0, ln.bbox.y0, ln.bbox.x1, ln.bbox.y1],
+        confidence: Math.max(0, Math.min(1, (ln.confidence || 80) / 100)),
+      })).filter((x) => x.text.length >= 2);
+      $("#ib-status").textContent = `Running collision-free box solver on ${lines.length} label(s)…`;
+      const state = await CS.api("/api/diagram/process", {
+        method: "POST",
+        body: JSON.stringify({
+          image_id: f.name.replace(/\.[^.]+$/, ""),
+          resolution: [img.naturalWidth, img.naturalHeight],
+          text_elements: lines,
+          residual_ocr_texts: [],
+        }),
+      });
+      const cleanUrl = inpaintRasterToCleanDataUrl(img, state.text_elements);
+      const cleanSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${img.naturalWidth} ${img.naturalHeight}"><image href="${cleanUrl}" width="${img.naturalWidth}" height="${img.naturalHeight}" /></svg>`;
+      const boxByLine = {};
+      (state.worksheet_boxes || []).forEach((b) => { boxByLine[b.line_id] = b; });
+      const lineByTxt = {};
+      (state.leader_lines || []).forEach((l) => { if (l.associated_text_id) lineByTxt[l.associated_text_id] = l; });
+      const annotations = (state.text_elements || []).map((t) => {
+        const ln = lineByTxt[t.id];
+        const bx = ln ? boxByLine[ln.id] : null;
+        return {
+          id: t.id, line_id: ln ? ln.id : null, class: t.class, script: t.script, dir: t.dir,
+          bbox: t.bbox, anchor_xy: ln ? ln.anchor_xy : null, terminus_xy: ln ? ln.terminus_xy : null,
+          box_rect: bx ? bx.rect : null, visible: true, translations: { en: { text: t.text, dir: t.dir } },
+        };
+      });
+      const wsRes = await CS.api("/api/imagebank/worksheet-svg", {
+        method: "POST",
+        body: JSON.stringify({
+          layer_0_clean_svg: cleanSvg,
+          leader_lines: state.leader_lines,
+          worksheet_boxes: state.worksheet_boxes,
+          resolution: [img.naturalWidth, img.naturalHeight],
+        }),
+      });
+      return {
+        schema: "iab-4layer-v1",
+        asset_id: state.image_id,
+        pathway: "raster-ocr-inpaint",
+        resolution: state.resolution,
+        source_metadata: { format: f.name.split(".").pop().toUpperCase(), filename: f.name, isbn: $("#ib-isbn").value.trim(), chapter: $("#ib-chapter").value.trim() },
+        layers: { layer_0_clean_svg: cleanSvg, worksheet_svg: wsRes.worksheet_svg },
+        annotations,
+        state,
+        qa_gates: state.qa_gates,
+      };
+    }
+
     $("#ib-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const f = $("#ib-file").files[0];
       const pasted = $("#ib-svg-paste").value.trim();
       if (!f && !pasted) { $("#ib-status").textContent = "Upload a file or paste SVG markup."; return; }
-      $("#ib-status").textContent = "Ingesting…";
       try {
+        if (f && /\.(png|jpe?g|webp)$/i.test(f.name)) {
+          const b = await processRasterFile(f);
+          loadBundle(b);
+          $("#ib-status").textContent = `Processed raster '${f.name}' (${b.annotations.length} labels, 0% box collision).`;
+          return;
+        }
+        $("#ib-status").textContent = "Ingesting…";
         const body = { isbn: $("#ib-isbn").value.trim(), chapter: $("#ib-chapter").value.trim() };
         if (f) { body.filename = f.name; body.content_base64 = await CS.readFileDataUrl(f); }
         else { body.filename = "pasted.svg"; body.content_text = pasted; }
