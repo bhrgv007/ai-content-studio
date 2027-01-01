@@ -27,7 +27,7 @@
     <div class="box cw-creator">
       <div class="cw-creator__head">
         <h2>Ingest diagram or publishing package</h2>
-        <span class="hint">Lossless vector path for SVG/XML; browser OCR + Canvas inpaint for PNG/JPG/WebP</span>
+        <span class="hint" id="ib-worker-hint">Checking worker…</span>
       </div>
       <form id="ib-form" class="cw-form">
         <div class="cw-options">
@@ -861,6 +861,11 @@
       });
       if (!res.ok) { $("#ib-status").textContent = "PPTX export failed."; return; }
       CS.downloadBlob(await res.blob(), `${bundle.asset_id}_${activeLang}.pptx`);
+    });
+    CS.api("/api/imagebank/worker-info").then((w) => {
+      $("#ib-worker-hint").textContent = w.configured ? "External LaMa + LeaderNet worker connected" : "In-browser LeaderNet ONNX + Uberon ontology ready";
+    }).catch(() => {
+      $("#ib-worker-hint").textContent = "In-browser LeaderNet ONNX ready";
     });
   </script>
 </body>

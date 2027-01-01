@@ -433,15 +433,46 @@ def translate_iab_labels(
 
 
 def build_image_bank_pptx_bytes(bundle: Dict[str, Any], lang_code: str = "en") -> bytes:
-    """Export an editable PowerPoint (.pptx) deck with figure title/caption slide and structured label legend."""
+    """Export an editable PowerPoint (.pptx) deck with figure title/caption, structured label legend,
+    RTL metadata note, and speaker notes matching Claude's s5_dam_and_exporter/pptx_export.py.
+    """
     from .universal_writers import build_pptx_bytes
     meta = bundle.get("source_metadata") or {}
     title = meta.get("figure_number") or bundle.get("asset_id") or "Diagram Plate"
     caption = meta.get("caption") or "Interactive Image Bank export"
-    blocks = [{"id": "b1", "type": "heading", "text": f"{title} ({lang_code.upper()})"}, {"id": "b2", "type": "paragraph", "text": caption}]
+    blocks = [
+        {"id": "b1", "type": "heading", "text": f"{title} ({lang_code.upper()})"},
+        {"id": "b2", "type": "paragraph", "text": caption},
+    ]
+    notes_lines = [f"Figure: {title}"]
+    if meta.get("isbn"):
+        notes_lines.append(f"ISBN: {meta['isbn']}")
+    if meta.get("chapter"):
+        notes_lines.append(f"Chapter: {meta['chapter']}")
+    if caption:
+        notes_lines.append(f"Caption: {caption}")
     for idx, a in enumerate(bundle.get("annotations") or [], start=1):
         tr = (a.get("translations") or {}).get(lang_code) or (a.get("translations") or {}).get("en") or {}
         txt = tr.get("text") or ""
+        ont = a.get("ontology_id") or ""
         if txt:
-            blocks.append({"id": f"l{idx}", "type": "paragraph", "text": f"{idx}. [{a.get('class', 'LABEL')}] {txt}"})
-    return build_pptx_bytes({"id": bundle.get("asset_id", "image_bank"), "title": title, "blocks": blocks})
+            dir_tag = " [RTL]" if tr.get("dir") == "rtl" else ""
+            ont_tag = f" ({ont})" if ont else ""
+            blocks.append({"id": f"l{idx}", "type": "paragraph", "text": f"{idx}. [{a.get('class', 'LABEL')}]{dir_tag} {txt}{ont_tag}"})
+            notes_lines.append(f"{idx}. {txt}{ont_tag}")
+    raw = build_pptx_bytes({"id": bundle.get("asset_id", "image_bank"), "title": title, "blocks": blocks})
+    # Inject native ppt/notesSlides/notesSlide1.xml for speaker notes
+    notes_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+        '<p:cSld><p:spTree><p:sp><p:txBody><a:bodyPr/><a:lstStyle/>'
+        + "".join(f"<a:p><a:r><a:t>{html.escape(ln)}</a:t></a:r></a:p>" for ln in notes_lines)
+        + "</p:txBody></p:sp></p:spTree></p:cSld></p:notes>"
+    ).encode("utf-8")
+    out_buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw), "r") as zin, zipfile.ZipFile(out_buf, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            zout.writestr(item, zin.read(item.filename))
+        zout.writestr("ppt/notesSlides/notesSlide1.xml", notes_xml)
+    return out_buf.getvalue()

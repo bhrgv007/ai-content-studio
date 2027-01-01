@@ -375,6 +375,7 @@ class handler(BaseHTTPRequestHandler):
                             "/api/imagebank/translate": {"post": {"summary": "Translate Image Bank labels with automatic RTL detection"}},
                             "/api/imagebank/ai-restore": {"post": {"summary": "Optional generative image edit (Nano Banana / Gemini Flash Image via OpenRouter) for natural V1 Clean or V2 Blank Worksheet"}},
                             "/api/imagebank/worker-info": {"get": {"summary": "Probe external LaMa/leader_net worker (WORKER_BASE_URL)"}},
+                            "/api/imagebank/worker-ingest": {"post": {"summary": "Proxy diagram/package to external Claude FastAPI worker (lama.onnx + leader_net.onnx)"}},
                             "/api/imagebank/ontology": {"get": {"summary": "Exact Uberon/FMA/MeSH/SNOMED CT lookup for an anatomical label"}},
                             "/api/imagebank/export-pptx": {"post": {"summary": "Export editable PowerPoint (.pptx) deck for an Image Bank plate"}},
                             "/api/imagebank/worksheet-svg": {"post": {"summary": "Render style-matched V2 Blank Worksheet SVG with collision-free boxes"}},
@@ -991,6 +992,36 @@ class handler(BaseHTTPRequestHandler):
                 record_llm_telemetry("imagebank_ai", res.get("telemetry"))
                 _log_activity("imagebank-engine", "imagebank", f"ai_restore_{mode}", f"Generated natural {mode} image via {res['model']}.")
                 self._send_json(200, {"mode": mode, "model": res["model"], "image_data_url": res["image_data_url"], "note": res["note"]})
+
+            elif path == "/api/imagebank/worker-ingest":
+                import base64 as _b64, urllib.request as _ureq, uuid as _uuid
+                base_url = os.environ.get("WORKER_BASE_URL", "").strip().rstrip("/")
+                if not base_url:
+                    self._send_json(400, {"error": "External worker not configured. Set WORKER_BASE_URL on Vercel to enable lama.onnx + RapidOCR processing."})
+                    return
+                filename = _sanitize_filename(str(body.get("filename") or "diagram.png"), "diagram.png")
+                b64 = str(body.get("content_base64") or "")
+                if b64.startswith("data:") and "," in b64:
+                    b64 = b64.split(",", 1)[1]
+                raw = _b64.b64decode(b64) if b64 else str(body.get("content_text") or "").encode("utf-8")
+                if not raw:
+                    self._send_json(400, {"error": "Provide file bytes (content_base64) or content_text."})
+                    return
+                boundary = f"----StudioBoundary{_uuid.uuid4().hex}"
+                mp = (
+                    f"--{boundary}\r\n"
+                    f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+                    "Content-Type: application/octet-stream\r\n\r\n"
+                ).encode("utf-8") + raw + f"\r\n--{boundary}--\r\n".encode("utf-8")
+                headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+                w_tok = os.environ.get("WORKER_API_TOKEN", "").strip()
+                if w_tok:
+                    headers["Authorization"] = f"Bearer {w_tok}"
+                req = _ureq.Request(f"{base_url}/api/ingest", data=mp, headers=headers, method="POST")
+                with _ureq.urlopen(req, timeout=60) as resp:
+                    worker_res = json.loads(resp.read().decode("utf-8"))
+                _log_activity("imagebank-worker", "imagebank", "worker_ingest", f"Proxied '{filename}' to external LaMa/LeaderNet worker.")
+                self._send_json(200, {"status": "proxied", "filename": filename, "worker_result": worker_res})
 
             elif path == "/api/imagebank/worksheet-svg":
                 res_pair = body.get("resolution") if isinstance(body.get("resolution"), list) and len(body["resolution"]) == 2 else [1200, 900]
