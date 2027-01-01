@@ -560,6 +560,21 @@ if __name__ == "__main__":
     assert engines_seen == {"imagebank-vector", "conversion", "qa+conversion", "imagebank-raster"}
     print("MULTI-CONTENT-TYPE BATCH ROUTER PASS (4/4 mixed files routed cleanly)")
 
+    # End-to-end Agentic Orchestrator linking all engines
+    from engines.orchestrator import run_orchestrator, ORCHESTRATOR_TOOLS
+    assert len(ORCHESTRATOR_TOOLS) >= 6
+    orch = run_orchestrator(
+        goal="Run full pipeline with qa, diagrams, epub, vtt, and quiz",
+        files=[
+            {"filename": "heart.svg", "content_text": syn["input_labeled.svg"]},
+            {"filename": "notes.md", "content_text": "# Cardiovascular System\n\nThe heart pumps oxygenated blood through the aorta to the entire body."},
+            {"filename": "page.html", "content_text": "<html><body><img src='fig.png'></body></html>"},
+        ],
+    )
+    assert orch["summary"]["errors"] == 0 and orch["summary"]["done"] >= 5
+    assert "epub_base64" in orch["deliverables"] and "vtt_subtitles" in orch["deliverables"]
+    print("AGENTIC ORCHESTRATOR PASS (6-tool DAG executed end-to-end with EPUB, WebVTT, QA, Image Bank, Quiz)")
+
     # Multilingual translation with automatic RTL direction assignment (offline termbase + LLM fallback)
     from engines.image_bank_engine import lookup_termbase
     assert lookup_termbase("Aorta", "Arabic") == "الأبهر"

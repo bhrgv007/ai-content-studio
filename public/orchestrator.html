@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agentic Orchestrator: AI Content Studio</title>
+  <meta name="description" content="Goal-driven multi-engine publishing orchestrator linking batch ingest, QA Gate, Image Bank, EPUB 3.3 conversion, WebVTT captions, and Quiz-Me." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div>
+        <h1>Agentic Orchestrator</h1>
+        <p class="sub">Describe a publishing goal and drop any mix of files. The orchestrator plans the workflow, runs every specialist engine with real evidence, and packages your deliverables.</p>
+      </div>
+      <div class="toolbar__actions">
+        <button type="button" class="btn btn--small" id="btn-dl-epub" disabled>Download EPUB 3.3</button>
+        <button type="button" class="btn btn--small" id="btn-dl-vtt" disabled>Download WebVTT</button>
+        <button type="button" class="btn btn--small btn--primary" id="btn-dl-json" disabled>Export run JSON</button>
+      </div>
+    </div>
+
+    <div class="box cw-creator">
+      <div class="cw-creator__head">
+        <h2>Define goal &amp; inputs</h2>
+        <span class="hint">Uses your optional Model key to refine plan intent</span>
+      </div>
+      <form id="orch-form" class="cw-form">
+        <div>
+          <label class="field-label" for="orch-goal">Workflow goal</label>
+          <input id="orch-goal" class="input" style="width:100%" type="text" value="Process files, run QA gate, preserve diagrams, convert to EPUB 3.3, create WebVTT captions and quiz" />
+        </div>
+        <div class="cw-options">
+          <input id="orch-files" class="input" type="file" multiple accept=".docx,.pdf,.pptx,.epub,.html,.htm,.xml,.md,.txt,.json,.csv,.rst,.tex,.latex,.rtf,.svg,.png,.jpg,.jpeg,.webp" aria-label="Upload mixed files" />
+          <label class="mono-small"><input type="checkbox" id="chk-qa" checked /> QA Gate</label>
+          <label class="mono-small"><input type="checkbox" id="chk-diag" checked /> Image Bank</label>
+          <label class="mono-small"><input type="checkbox" id="chk-epub" checked /> EPUB 3.3</label>
+          <label class="mono-small"><input type="checkbox" id="chk-vtt" checked /> WebVTT</label>
+          <label class="mono-small"><input type="checkbox" id="chk-quiz" checked /> Quiz-Me</label>
+          <button type="submit" class="btn btn--primary">Run workflow</button>
+          <span class="mono-small" id="orch-status" aria-live="polite"></span>
+        </div>
+      </form>
+    </div>
+
+    <div id="orch-out" hidden>
+      <div class="stat-strip">
+        <div class="stat-cell"><span class="stat-label">Planner</span><strong class="stat-val" id="o-plan">DAG</strong></div>
+        <div class="stat-cell"><span class="stat-label">Steps done</span><strong class="stat-val" id="o-done">0</strong></div>
+        <div class="stat-cell"><span class="stat-label">Errors</span><strong class="stat-val" id="o-err">0</strong></div>
+        <div class="stat-cell"><span class="stat-label">Total time</span><strong class="stat-val" id="o-ms">0 ms</strong></div>
+      </div>
+
+      <div class="section-head">
+        <h2>Execution trace</h2>
+        <span class="hint" id="o-intent"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>#</th><th>Tool</th><th>Status</th><th>Latency</th><th>Summary / Evidence</th></tr></thead>
+          <tbody id="o-trace-rows"></tbody>
+        </table>
+      </div>
+
+      <div class="section-head" id="o-quiz-head" hidden>
+        <h2>Generated recall questions</h2>
+        <span class="hint">Grounded directly in your processed source</span>
+      </div>
+      <div class="table-wrap" id="o-quiz-wrap" hidden>
+        <table class="data-table">
+          <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+          <tbody id="o-quiz-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("orchestrator");
+    const $ = (s) => document.querySelector(s);
+    let lastRun = null;
+
+    function base64ToBlob(b64, mime) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    }
+
+    $("#orch-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const files = Array.from($("#orch-files").files || []);
+      const activeBook = CS.getActiveBook();
+      if (!files.length && !activeBook) {
+        $("#orch-status").textContent = "Upload at least one file or load a book on Home.";
+        return;
+      }
+      $("#orch-status").textContent = "Executing multi-engine pipeline…";
+      try {
+        const filePayload = await Promise.all(files.map(async (f) => ({ filename: f.name, content_base64: await CS.readFileDataUrl(f) })));
+        const res = await CS.api("/api/orchestrator/run", {
+          method: "POST",
+          body: JSON.stringify({
+            goal: $("#orch-goal").value.trim(),
+            files: filePayload,
+            book: activeBook || undefined,
+            llm_config: CS.getLlmConfig(),
+            steps: {
+              qa: $("#chk-qa").checked,
+              diagrams: $("#chk-diag").checked,
+              epub: $("#chk-epub").checked,
+              vtt: $("#chk-vtt").checked,
+              quiz: $("#chk-quiz").checked,
+            },
+          }),
+        });
+        lastRun = res;
+        $("#orch-out").hidden = false;
+        $("#o-plan").textContent = res.planner_mode.startsWith("llm") ? "LLM+DAG" : "DAG";
+        $("#o-done").textContent = `${res.summary.done}/${res.summary.steps_total}`;
+        $("#o-err").textContent = String(res.summary.errors);
+        $("#o-ms").textContent = `${res.total_latency_ms} ms`;
+        $("#o-intent").textContent = res.goal_intent || "";
+        $("#o-trace-rows").innerHTML = res.trace.map((t) => `<tr><td>${t.step}</td><td><strong>${CS.esc(t.tool)}</strong></td><td><span class="tag ${t.status === "done" ? "tag--ok" : (t.status === "error" ? "tag--critical" : "")}">${CS.esc(t.status)}</span></td><td>${t.latency_ms} ms</td><td>${CS.esc(t.summary)}</td></tr>`).join("");
+        const del = res.deliverables || {};
+        $("#btn-dl-epub").disabled = !del.epub_base64;
+        $("#btn-dl-vtt").disabled = !del.vtt_subtitles;
+        $("#btn-dl-json").disabled = false;
+        const qs = del.quiz_questions || [];
+        $("#o-quiz-head").hidden = !qs.length;
+        $("#o-quiz-wrap").hidden = !qs.length;
+        $("#o-quiz-rows").innerHTML = qs.map((q) => `<tr><td>${CS.esc(q.prompt || q.question || "")}</td><td><strong>${CS.esc(q.answer || "")}</strong></td></tr>`).join("");
+        $("#orch-status").textContent = `Completed in ${res.total_latency_ms} ms (${res.summary.done} step(s) executed).`;
+      } catch (err) { $("#orch-status").textContent = err.message; }
+    });
+
+    $("#btn-dl-epub").addEventListener("click", () => {
+      if (!lastRun || !lastRun.deliverables.epub_base64) return;
+      CS.downloadBlob(base64ToBlob(lastRun.deliverables.epub_base64, "application/epub+zip"), "orchestrated_output.epub", "application/epub+zip");
+    });
+    $("#btn-dl-vtt").addEventListener("click", () => {
+      if (!lastRun || !lastRun.deliverables.vtt_subtitles) return;
+      CS.downloadBlob(lastRun.deliverables.vtt_subtitles, "orchestrated_captions.vtt", "text/vtt");
+    });
+    $("#btn-dl-json").addEventListener("click", () => {
+      if (!lastRun) return;
+      CS.downloadBlob(JSON.stringify(lastRun, null, 2), "orchestrator_run.json", "application/json");
+    });
+  </script>
+</body>
+</html>

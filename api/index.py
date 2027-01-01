@@ -88,6 +88,7 @@ from engines.courseware_engine import (
 )
 from engines.figure_engine import build_figure_package, classify_ocr_items
 from engines.batch_pipeline import process_multi_content_batch
+from engines.orchestrator import ORCHESTRATOR_TOOLS, run_orchestrator
 from engines.diagram_pipeline_engine import run_diagram_pipeline
 from engines.ontology import lookup_ontology
 from engines.image_bank_engine import (
@@ -372,6 +373,8 @@ class handler(BaseHTTPRequestHandler):
                             "/api/health": {"get": {"summary": "Service health check"}},
                             "/api/infra/status": {"get": {"summary": "Persistence, auth, upload, and worker readiness"}},
                             "/api/pipeline/process": {"post": {"summary": "Auto-detect & route a mixed batch of up to 20 files across studio engines"}},
+                            "/api/orchestrator/tools": {"get": {"summary": "List registered agentic orchestrator tools"}},
+                            "/api/orchestrator/run": {"post": {"summary": "Execute multi-engine goal-driven publishing pipeline with step trace & deliverables"}},
                             "/api/diagram/process": {"post": {"summary": "Run modular multilingual diagram pipeline (Modules 1, 2, 4, 5)"}},
                             "/api/imagebank/ingest": {"post": {"summary": "Lossless SVG stripper or EPUB/DOCX/PPTX figure extractor into 4-layer .iab bundle"}},
                             "/api/imagebank/translate": {"post": {"summary": "Translate Image Bank labels with automatic RTL detection"}},
@@ -482,6 +485,8 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(200, get_audio_overview())
             elif path == "/api/ask/insights":
                 self._send_json(200, get_insights())
+            elif path == "/api/orchestrator/tools":
+                self._send_json(200, {"tools": ORCHESTRATOR_TOOLS})
             elif path == "/api/imagebank/ontology":
                 term = self._query_param("term", "")
                 self._send_json(200, {"term": term, "match": lookup_ontology(term)})
@@ -914,6 +919,18 @@ class handler(BaseHTTPRequestHandler):
                 )
                 record_llm_telemetry("canon", res.get("telemetry"))
                 _log_activity("canon-engine", "canon", "continuity_check", f"Checked '{res['draft']['filename']}': {res['count']} contradiction(s).")
+                self._send_json(200, res)
+
+            elif path == "/api/orchestrator/run":
+                res = run_orchestrator(
+                    goal=str(body.get("goal") or "Process, audit QA, preserve diagrams, convert to EPUB 3.3, and prepare deliverables."),
+                    files=body.get("files") if isinstance(body.get("files"), list) else None,
+                    active_book=body.get("book") if isinstance(body.get("book"), dict) and body["book"].get("blocks") else None,
+                    steps_cfg=body.get("steps") if isinstance(body.get("steps"), dict) else None,
+                    llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                )
+                record_llm_telemetry("orchestrator", res.get("telemetry"))
+                _log_activity("orchestrator", "core", "run_workflow", f"Executed {res['summary']['done']}/{res['summary']['steps_total']} step(s) in {res['total_latency_ms']} ms.")
                 self._send_json(200, res)
 
             elif path == "/api/pipeline/process":

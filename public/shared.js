@@ -2,6 +2,7 @@
 window.CS = (() => {
   const PAGES = [
     { href: "/", id: "home", label: "Home", group: "core" },
+    { href: "/orchestrator.html", id: "orchestrator", label: "Orchestrator", group: "core" },
     { href: "/qa.html", id: "qa", label: "QA Gate", group: "core" },
     { href: "/figure.html", id: "figure", label: "Figures", group: "core" },
     { href: "/imagebank.html", id: "imagebank", label: "Image Bank", group: "core" },
