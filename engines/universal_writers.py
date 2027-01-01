@@ -144,20 +144,87 @@ def build_pptx_bytes(book: Dict[str, Any]) -> bytes:
 
 
 def build_epub_bytes(book: Dict[str, Any]) -> bytes:
-    """Write any Book Model into a real EPUB 3.3 ZIP archive."""
+    """Write any Book Model into a valid EPUB 3.3 ZIP archive preserving:
+    - Both portrait (vertical) & landscape (horizontal) orientations
+    - ALL headings, paragraphs, tables, footnotes, and figures
+    - Embedded real images inside OEBPS/images/
+    - Required EPUB 3.3 nav.xhtml navigation document
+    """
+    import base64 as _b64
     title = _esc(book.get("title", "Book"))
     lang = _esc(book.get("language", "en"))
+    orientation = str(book.get("orientation") or "auto").lower()
+    if orientation not in ("portrait", "landscape", "auto", "mixed"):
+        orientation = "auto"
+    rendition_ori = "landscape" if orientation == "landscape" else ("portrait" if orientation == "portrait" else "auto")
+
+    media_items: List[tuple[str, str, str, bytes]] = []  # (id, href, mime, bytes)
+    media_by_id: Dict[str, str] = {}
+    for idx, m in enumerate(book.get("media") or [], start=1):
+        durl = str(m.get("data_url") or "")
+        if not durl.startswith("data:image/") or "," not in durl:
+            continue
+        mime = durl.split(";", 1)[0].split(":", 1)[1]
+        ext = "jpg" if "jpeg" in mime else ("png" if "png" in mime else ("svg" if "svg" in mime else "webp"))
+        fname = f"img_{idx:02d}.{ext}"
+        href = f"images/{fname}"
+        try:
+            raw_b = _b64.b64decode(durl.split(",", 1)[1])
+        except Exception:
+            continue
+        mid = str(m.get("id") or f"img_{idx:02d}")
+        media_items.append((mid, href, mime, raw_b))
+        media_by_id[mid] = href
+
     body_parts = []
+    used_media: set[str] = set()
     for b in book.get("blocks", []):
-        if b["type"] == "heading":
+        btype = b.get("type", "paragraph")
+        bid = _esc(b.get("id") or "")
+        if btype == "heading":
             lvl = max(1, min(6, int(b.get("level", 2))))
-            body_parts.append(f"<h{lvl}>{_esc(b.get('text', ''))}</h{lvl}>")
+            body_parts.append(f'<h{lvl} id="{bid}">{_esc(b.get("text", ""))}</h{lvl}>')
+        elif btype == "figure":
+            fid = str(b.get("figure_id") or "")
+            alt = _esc(b.get("alt_text") or b.get("caption") or "Figure")
+            cap = _esc(b.get("caption") or b.get("text") or "")
+            img_href = media_by_id.get(fid)
+            if img_href:
+                used_media.add(fid)
+                body_parts.append(f'<figure id="{bid}"><img src="{img_href}" alt="{alt}" /><figcaption>{cap}</figcaption></figure>')
+            else:
+                body_parts.append(f'<figure id="{bid}"><figcaption>{cap} [{alt}]</figcaption></figure>')
+        elif btype == "table":
+            thead = "".join(f"<th>{_esc(h)}</th>" for h in (b.get("headers") or []))
+            tbody = "".join("<tr>" + "".join(f"<td>{_esc(c)}</td>" for c in r) + "</tr>" for r in (b.get("rows") or []))
+            cap = _esc(b.get("caption") or "")
+            cap_html = f"<caption>{cap}</caption>" if cap else ""
+            body_parts.append(f'<div class="tbl-wrap"><table id="{bid}">{cap_html}<thead><tr>{thead}</tr></thead><tbody>{tbody}</tbody></table></div>')
+        elif btype == "footnote":
+            body_parts.append(f'<aside id="{bid}" role="doc-footnote">{_esc(b.get("text", ""))}</aside>')
         else:
-            body_parts.append(f"<p>{_esc(b.get('text', ''))}</p>")
+            body_parts.append(f'<p id="{bid}">{_esc(b.get("text", ""))}</p>')
+
+    # Append any remaining embedded images from PDF/EPUB that weren't referenced by a figure block
+    for mid, href, _mime, _raw in media_items:
+        if mid not in used_media:
+            body_parts.append(f'<figure id="fig-{_esc(mid)}"><img src="{href}" alt="{_esc(mid)}" /><figcaption>{_esc(mid)}</figcaption></figure>')
+
+    css = (
+        "body{font-family:sans-serif;line-height:1.5;margin:1.2em;color:#111;background:#fff;}"
+        "img,svg{max-width:100%;height:auto;display:block;margin:0.8em auto;object-fit:contain;}"
+        "figure{margin:1em 0;page-break-inside:avoid;}"
+        "figcaption{font-size:0.9em;color:#444;margin-top:0.3em;}"
+        ".tbl-wrap{overflow-x:auto;margin:1em 0;}"
+        "table{border-collapse:collapse;width:100%;font-size:0.92em;}"
+        "th,td{border:1px solid #999;padding:0.4em 0.6em;text-align:left;}"
+        + (f"@page{{size:{'landscape' if rendition_ori == 'landscape' else 'portrait'};}}" if rendition_ori != "auto" else "")
+    )
     chapter_xhtml = (
         f'<?xml version="1.0" encoding="UTF-8"?>'
         f'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="{lang}" lang="{lang}">'
-        f'<head><title>{title}</title></head><body>' + "\n".join(body_parts) + '</body></html>'
+        f'<head><title>{title}</title><link rel="stylesheet" type="text/css" href="style.css"/></head>'
+        f'<body>' + "\n".join(body_parts) + '</body></html>'
     )
     nav_xhtml = (
         f'<?xml version="1.0" encoding="UTF-8"?>'
@@ -166,15 +233,22 @@ def build_epub_bytes(book: Dict[str, Any]) -> bytes:
         f'<nav epub:type="toc" id="toc"><h1>{title}</h1><ol><li><a href="chapter1.xhtml">{title}</a></li></ol></nav>'
         f'</body></html>'
     )
+    media_manifest = "".join(
+        f'<item id="{_esc(mid)}" href="{_esc(href)}" media-type="{_esc(mime)}"/>'
+        for mid, href, mime, _raw in media_items
+    )
     opf = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">'
         f'<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
         f'<dc:identifier id="uid">urn:uuid:{_esc(book.get("id", "book"))}</dc:identifier>'
-        f'<dc:title>{title}</dc:title><dc:language>{lang}</dc:language></metadata>'
+        f'<dc:title>{title}</dc:title><dc:language>{lang}</dc:language>'
+        f'<meta property="rendition:orientation">{rendition_ori}</meta></metadata>'
         '<manifest>'
         '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+        '<item id="css" href="style.css" media-type="text/css"/>'
         '<item id="ch1" href="chapter1.xhtml" media-type="application/xhtml+xml"/>'
+        f'{media_manifest}'
         '</manifest>'
         '<spine><itemref idref="ch1"/></spine></package>'
     )
@@ -189,8 +263,11 @@ def build_epub_bytes(book: Dict[str, Any]) -> bytes:
         zf.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
         zf.writestr("META-INF/container.xml", container)
         zf.writestr("OEBPS/content.opf", opf)
+        zf.writestr("OEBPS/style.css", css)
         zf.writestr("OEBPS/nav.xhtml", nav_xhtml)
         zf.writestr("OEBPS/chapter1.xhtml", chapter_xhtml)
+        for _mid, href, _mime, raw_b in media_items:
+            zf.writestr(f"OEBPS/{href}", raw_b)
     return buf.getvalue()
 
 

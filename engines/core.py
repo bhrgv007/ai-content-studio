@@ -177,11 +177,70 @@ def extract_text_from_epub_bytes(data: bytes) -> str:
     return "\n\n".join(chunks)
 
 
+MAX_PDF_IMAGES = 30
+MAX_PDF_IMAGE_BYTES = 2 * 1024 * 1024
+
+
+def inspect_pdf_pages_and_images(data: bytes) -> Dict[str, Any]:
+    """Extract PDF page orientations (MediaBox + Rotate) and embedded JPEG/PNG image streams (pure Python)."""
+    orientations: List[str] = []
+    page_sizes: List[Dict[str, Any]] = []
+    rot_matches = [int(m.group(1)) for m in re.finditer(rb"/Rotate\s+(\d+)", data)]
+    for idx, mb in enumerate(re.finditer(rb"/MediaBox\s*\[\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\]", data)):
+        x0, y0, x1, y1 = (float(mb.group(i)) for i in range(1, 5))
+        pw, ph = abs(x1 - x0), abs(y1 - y0)
+        rot = rot_matches[idx] if idx < len(rot_matches) else 0
+        if rot % 180 == 90:
+            pw, ph = ph, pw
+        ori = "landscape" if pw > ph * 1.05 else ("portrait" if ph > pw * 1.05 else "square")
+        orientations.append(ori)
+        page_sizes.append({"page": idx + 1, "width": round(pw, 1), "height": round(ph, 1), "rotate": rot, "orientation": ori})
+
+    if not orientations:
+        overall_ori = "portrait"
+    elif all(o == "landscape" for o in orientations):
+        overall_ori = "landscape"
+    elif any(o == "landscape" for o in orientations) and any(o == "portrait" for o in orientations):
+        overall_ori = "mixed"
+    else:
+        overall_ori = orientations[0]
+
+    images: List[Dict[str, Any]] = []
+    for m in re.finditer(rb"/Subtype\s*/Image[\s\S]{0,600}?stream\r?\n(.*?)\r?\nendstream", data, flags=re.S):
+        if len(images) >= MAX_PDF_IMAGES:
+            break
+        raw_stream = m.group(1)
+        if len(raw_stream) > MAX_PDF_IMAGE_BYTES or len(raw_stream) < 120:
+            continue
+        # Embedded JPEG (DCTDecode) starts with FF D8 FF
+        if raw_stream.startswith(b"\xff\xd8\xff"):
+            idx_num = len(images) + 1
+            images.append({
+                "id": f"pdf_img_{idx_num:02d}",
+                "filename": f"img_{idx_num:02d}.jpg",
+                "media_type": "image/jpeg",
+                "data_url": "data:image/jpeg;base64," + base64.b64encode(raw_stream).decode("ascii"),
+            })
+        elif raw_stream.startswith(b"\x89PNG\r\n\x1a\n"):
+            idx_num = len(images) + 1
+            images.append({
+                "id": f"pdf_img_{idx_num:02d}",
+                "filename": f"img_{idx_num:02d}.png",
+                "media_type": "image/png",
+                "data_url": "data:image/png;base64," + base64.b64encode(raw_stream).decode("ascii"),
+            })
+
+    return {"orientation": overall_ori, "pages": page_sizes, "images": images}
+
+
 def extract_text_from_pdf_bytes(data: bytes) -> str:
-    """Lightweight pure-Python PDF text extractor (FlateDecode + Tj/TJ string operators)."""
+    """Pure-Python PDF text extractor preserving both words AND numeric/table values (FlateDecode + Tj/TJ)."""
     texts: List[str] = []
     for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, flags=re.S):
         stream = match.group(1)
+        # Skip raw JPEG image binary streams so binary bytes never pollute text
+        if stream.startswith(b"\xff\xd8\xff") or stream.startswith(b"\x89PNG\r\n\x1a\n"):
+            continue
         decoded = _decompress_pdf_stream_safe(stream)
         for lit in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)", decoded):
             chunk = lit.group(1)
@@ -191,7 +250,7 @@ def extract_text_from_pdf_bytes(data: bytes) -> str:
                 continue
             s = re.sub(r"\\([()\\])", r"\1", s)
             s = " ".join(s.split())
-            if len(s) >= 2 and any(c.isalpha() for c in s):
+            if s and any(c.isalnum() for c in s):
                 texts.append(s)
     return " ".join(" ".join(texts).split())
 
@@ -260,9 +319,29 @@ def extract_raw_text(
         if len(raw_bytes) > MAX_BASE64_DECODED_BYTES:
             raise ValueError(f"Decoded upload exceeds {MAX_BASE64_DECODED_BYTES // (1024 * 1024)} MB safety limit.")
 
+    orientation = "auto"
+    media: List[Dict[str, Any]] = []
+    pages_meta: List[Dict[str, Any]] = []
+
     if ext == "epub" and raw_bytes:
         text = extract_text_from_epub_bytes(raw_bytes)
         method = "epub-zip-xhtml"
+        # Preserve embedded images from EPUB archive
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            for info in zf.infolist():
+                low = info.filename.lower()
+                if low.endswith((".png", ".jpg", ".jpeg", ".webp", ".svg")) and len(media) < MAX_PDF_IMAGES:
+                    try:
+                        img_b = _read_zip_entry_safe(zf, info, MAX_PDF_IMAGE_BYTES)
+                        mime = "image/png" if low.endswith(".png") else ("image/svg+xml" if low.endswith(".svg") else ("image/webp" if low.endswith(".webp") else "image/jpeg"))
+                        media.append({
+                            "id": f"epub_img_{len(media)+1:02d}",
+                            "filename": info.filename.rsplit("/", 1)[-1],
+                            "media_type": mime,
+                            "data_url": f"data:{mime};base64,{base64.b64encode(img_b).decode('ascii')}",
+                        })
+                    except Exception:
+                        continue
     elif ext == "docx" and raw_bytes:
         text = extract_text_from_docx_bytes(raw_bytes)
         method = "docx-zip-xml"
@@ -271,7 +350,11 @@ def extract_raw_text(
         method = "pptx-zip-slides"
     elif ext == "pdf" and raw_bytes:
         text = extract_text_from_pdf_bytes(raw_bytes)
-        method = "pdf-flatedecode-text"
+        pmeta = inspect_pdf_pages_and_images(raw_bytes)
+        orientation = pmeta["orientation"]
+        pages_meta = pmeta["pages"]
+        media = pmeta["images"]
+        method = "pdf-flatedecode-text+media"
     elif ext == "json":
         import json as _json
         raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else content_text
@@ -322,6 +405,9 @@ def extract_raw_text(
         "extraction_method": method,
         "char_count": len(text),
         "text": text,
+        "orientation": orientation,
+        "pages_meta": pages_meta,
+        "media": media,
     }
 
 

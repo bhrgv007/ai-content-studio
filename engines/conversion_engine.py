@@ -10,15 +10,37 @@ from .core import SAMPLE_BOOK, compute_book_fingerprint, make_defect, sha256_tex
 
 
 def compute_conversion_fidelity(source_book: Dict[str, Any], converted_text: str) -> Dict[str, Any]:
-    """Measure exact token preservation from locked source blocks into converted output."""
-    src_tokens = re.findall(r"[a-z0-9]+", " ".join(b["text"] for b in source_book.get("blocks", [])).lower())
-    out_set = set(re.findall(r"[a-z0-9]+", _strip_tags(converted_text or "").lower()))
+    """Measure exact token, figure/image, and table preservation from locked source into converted output."""
+    blocks = source_book.get("blocks", [])
+    src_tokens = re.findall(r"[a-z0-9]+", " ".join(b.get("text", "") for b in blocks).lower())
+    out_lower = (converted_text or "").lower()
+    out_set = set(re.findall(r"[a-z0-9]+", _strip_tags(out_lower)))
     if not src_tokens:
-        return {"fidelity_percent": 100.0, "missing_tokens": []}
-    unique_src = list(dict.fromkeys(src_tokens))
-    missing = [t for t in unique_src if t not in out_set]
-    kept = len(unique_src) - len(missing)
-    return {"fidelity_percent": round((kept / len(unique_src)) * 100.0, 2), "missing_tokens": missing[:20]}
+        tok_pct = 100.0
+        missing: List[str] = []
+    else:
+        unique_src = list(dict.fromkeys(src_tokens))
+        missing = [t for t in unique_src if t not in out_set]
+        kept = len(unique_src) - len(missing)
+        tok_pct = round((kept / len(unique_src)) * 100.0, 2)
+
+    src_figs = sum(1 for b in blocks if b.get("type") == "figure")
+    src_tbls = sum(1 for b in blocks if b.get("type") == "table")
+    out_figs = len(re.findall(r"<fig(?:ure)?\b|<img\b", out_lower))
+    out_tbls = len(re.findall(r"<table(?:-wrap)?\b", out_lower))
+    fig_pct = round(min(100.0, (out_figs / src_figs) * 100.0), 1) if src_figs else 100.0
+    tbl_pct = round(min(100.0, (out_tbls / src_tbls) * 100.0), 1) if src_tbls else 100.0
+    return {
+        "fidelity_percent": tok_pct,
+        "missing_tokens": missing[:20],
+        "figures_source": src_figs,
+        "figures_output": out_figs,
+        "figures_preserved_percent": fig_pct,
+        "tables_source": src_tbls,
+        "tables_output": out_tbls,
+        "tables_preserved_percent": tbl_pct,
+        "orientation": source_book.get("orientation", "auto"),
+    }
 
 
 def table_block_to_csv(block: Dict[str, Any]) -> str:

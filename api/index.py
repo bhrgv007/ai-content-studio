@@ -543,8 +543,11 @@ class handler(BaseHTTPRequestHandler):
                     filename=filename,
                     source_format=extracted["format"],
                 )
-                _log_activity("editor", "core", "load_book", f"Loaded '{book['title']}' ({len(book['blocks'])} blocks, {book['fingerprint']}).")
-                self._send_json(200, {"book": book, "extraction": {"format": extracted["format"], "method": extracted["extraction_method"], "chars": extracted["char_count"]}})
+                book["orientation"] = extracted.get("orientation", "auto")
+                book["pages_meta"] = extracted.get("pages_meta", [])
+                book["media"] = extracted.get("media", [])
+                _log_activity("editor", "core", "load_book", f"Loaded '{book['title']}' ({len(book['blocks'])} blocks, {book['orientation']}, {len(book['media'])} image(s), {book['fingerprint']}).")
+                self._send_json(200, {"book": book, "extraction": {"format": extracted["format"], "method": extracted["extraction_method"], "chars": extracted["char_count"], "orientation": book["orientation"], "images_extracted": len(book["media"])}})
 
             elif path == "/api/qa/web-audit":
                 raw_content = str(body.get("content", ""))

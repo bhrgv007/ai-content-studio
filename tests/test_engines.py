@@ -511,12 +511,41 @@ if __name__ == "__main__":
         assert any(n.startswith("ppt/slides/slide") for n in names)
         assert "ppt/notesSlides/notesSlide1.xml" in names
 
-    # EPUB 3.3 export includes required nav.xhtml
+    # EPUB 3.3 export includes required nav.xhtml + orientation + figures + tables + embedded images
     from engines.universal_writers import build_epub_bytes
-    epub_bytes = build_epub_bytes({"id": "ep_test", "title": "Test EPUB", "blocks": [{"type": "paragraph", "text": "Hello"}]})
+    from engines.core import inspect_pdf_pages_and_images
+    fake_jpg = b"\xff\xd8\xff\xe0" + b"\x00" * 160 + b"\xff\xd9"
+    fake_pdf = (
+        b"%PDF-1.4\n"
+        b"<< /Type /Page /MediaBox [0 0 792 612] /Rotate 0 >>\n"
+        b"<< /Type /Page /MediaBox [0 0 612 792] /Rotate 90 >>\n"
+        b"<< /Type /XObject /Subtype /Image /Filter /DCTDecode >>\nstream\n" + fake_jpg + b"\nendstream\n%%EOF"
+    )
+    pm = inspect_pdf_pages_and_images(fake_pdf)
+    assert pm["orientation"] == "landscape" and len(pm["pages"]) == 2 and len(pm["images"]) == 1
+
+    import base64 as _b64t
+    epub_bytes = build_epub_bytes({
+        "id": "ep_test",
+        "title": "Landscape Atlas",
+        "orientation": "landscape",
+        "media": [{"id": "fig1", "data_url": "data:image/jpeg;base64," + _b64t.b64encode(fake_jpg).decode()}],
+        "blocks": [
+            {"type": "heading", "id": "h1", "text": "Atlas", "level": 1},
+            {"type": "figure", "id": "f1", "figure_id": "fig1", "caption": "Heart diagram", "alt_text": "Heart"},
+            {"type": "table", "id": "t1", "caption": "Values", "headers": ["Metric", "Value"], "rows": [["HR", "72"]]},
+        ],
+    })
     with _ibzf.ZipFile(_io.BytesIO(epub_bytes)) as zf:
-        assert "OEBPS/nav.xhtml" in zf.namelist()
-        assert b'properties="nav"' in zf.read("OEBPS/content.opf")
+        ep_names = set(zf.namelist())
+        assert "OEBPS/nav.xhtml" in ep_names
+        assert "OEBPS/images/img_01.jpg" in ep_names
+        opf = zf.read("OEBPS/content.opf")
+        assert b'properties="nav"' in opf
+        assert b"<meta property=\"rendition:orientation\">landscape</meta>" in opf
+        ch = zf.read("OEBPS/chapter1.xhtml")
+        assert b"<img src=\"images/img_01.jpg\"" in ch and b"<table" in ch
+    print("PDF/EPUB ORIENTATION & MEDIA PRESERVATION PASS (portrait/landscape/rotate + embedded images + tables + nav.xhtml)")
 
     # Multilingual translation with automatic RTL direction assignment (offline termbase + LLM fallback)
     from engines.image_bank_engine import lookup_termbase
