@@ -87,6 +87,14 @@ from engines.courseware_engine import (
     run_courseware_robot,
 )
 from engines.figure_engine import build_figure_package, classify_ocr_items
+from engines.diagram_pipeline_engine import run_diagram_pipeline
+from engines.image_bank_engine import (
+    build_image_bank_pptx_bytes,
+    extract_figures_from_package,
+    render_blank_worksheet_svg,
+    strip_svg_to_iab_bundle,
+    translate_iab_labels,
+)
 from engines.qa_engine import audit_web_content_qa, compare_books, run_planted_error_self_test
 
 _STATE_LOCK = threading.Lock()
@@ -114,6 +122,7 @@ _LLM_PATHS = {
     "/api/comic/translate",
     "/api/canon/build",
     "/api/canon/check",
+    "/api/imagebank/translate",
     "/api/ask",
 }
 
@@ -359,6 +368,11 @@ class handler(BaseHTTPRequestHandler):
                         "paths": {
                             "/api/health": {"get": {"summary": "Service health check"}},
                             "/api/infra/status": {"get": {"summary": "Persistence, auth, upload, and worker readiness"}},
+                            "/api/diagram/process": {"post": {"summary": "Run modular multilingual diagram pipeline (Modules 1, 2, 4, 5)"}},
+                            "/api/imagebank/ingest": {"post": {"summary": "Lossless SVG stripper or EPUB/DOCX/PPTX figure extractor into 4-layer .iab bundle"}},
+                            "/api/imagebank/translate": {"post": {"summary": "Translate Image Bank labels with automatic RTL detection"}},
+                            "/api/imagebank/export-pptx": {"post": {"summary": "Export editable PowerPoint (.pptx) deck for an Image Bank plate"}},
+                            "/api/imagebank/worksheet-svg": {"post": {"summary": "Render style-matched V2 Blank Worksheet SVG with collision-free boxes"}},
                             "/api/overview": {"get": {"summary": "Studio overview and activity log"}},
                             "/api/mcp/tools": {"get": {"summary": "MCP tool manifest for KAI/agents"}},
                             "/api/delivery/package": {"get": {"summary": "Governance report and measured telemetry"}},
@@ -866,6 +880,90 @@ class handler(BaseHTTPRequestHandler):
                 )
                 _ACTIVITY_LOG.insert(0, make_activity("canon-engine", "canon", "continuity_check", f"Checked '{res['draft']['filename']}': {res['count']} contradiction(s)."))
                 self._send_json(200, res)
+
+            elif path == "/api/diagram/process":
+                res_pair = body.get("resolution") if isinstance(body.get("resolution"), list) and len(body["resolution"]) == 2 else [1200, 900]
+                out = run_diagram_pipeline(
+                    image_id=str(body.get("image_id") or "fig_custom"),
+                    resolution=(int(res_pair[0]), int(res_pair[1])),
+                    background_profile=body.get("background_profile") if isinstance(body.get("background_profile"), dict) else None,
+                    text_elements=body.get("text_elements") if isinstance(body.get("text_elements"), list) else [],
+                    leader_lines=body.get("leader_lines") if isinstance(body.get("leader_lines"), list) else [],
+                    residual_ocr_texts=body.get("residual_ocr_texts") if isinstance(body.get("residual_ocr_texts"), list) else None,
+                )
+                _log_activity("diagram-engine", "imagebank", "pipeline_run", f"Processed '{out['image_id']}' ({len(out['worksheet_boxes'])} boxes, collision {out['metrics']['box_collision_rate_percent']}%).")
+                self._send_json(200, out)
+
+            elif path == "/api/imagebank/ingest":
+                filename = str(body.get("filename") or "figure.svg")
+                content_text = str(body.get("content_text") or "")
+                content_base64 = str(body.get("content_base64") or "")
+                figs = extract_figures_from_package(filename=filename, content_base64=content_base64, content_text=content_text)
+                if not figs:
+                    self._send_json(400, {"error": f"No extractable SVG or raster figures found in {filename}."})
+                    return
+                bundles = []
+                for fg in figs:
+                    if fg.get("format") == "svg" and fg.get("svg"):
+                        b = strip_svg_to_iab_bundle(
+                            fg["svg"],
+                            asset_id=str(fg.get("id") or "fig_svg"),
+                            source_metadata={
+                                "format": filename.rsplit(".", 1)[-1].upper() if "." in filename else "SVG",
+                                "filename": fg["filename"],
+                                "figure_number": fg["id"],
+                                "caption": fg.get("caption") or "",
+                                "isbn": str(body.get("isbn") or ""),
+                                "chapter": str(body.get("chapter") or ""),
+                            },
+                        )
+                        bundles.append(b)
+                    else:
+                        bundles.append({
+                            "schema": "iab-4layer-v1",
+                            "asset_id": fg["id"],
+                            "pathway": "raster-needs-ocr",
+                            "source_metadata": {"format": fg["format"].upper(), "filename": fg["filename"], "caption": fg.get("caption") or ""},
+                            "data_url": fg.get("data_url"),
+                            "annotations": [],
+                        })
+                _log_activity("imagebank-engine", "imagebank", "ingest", f"Ingested '{filename}': {len(bundles)} plate(s).")
+                self._send_json(200, {"filename": filename, "count": len(bundles), "bundles": bundles})
+
+            elif path == "/api/imagebank/translate":
+                annotations = body.get("annotations")
+                target_lang = str(body.get("target_language") or "Spanish").strip()
+                if not isinstance(annotations, list) or not annotations:
+                    self._send_json(400, {"error": "Provide a non-empty annotations array."})
+                    return
+                res = translate_iab_labels(
+                    annotations,
+                    target_lang,
+                    llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
+                )
+                record_llm_telemetry("imagebank", res.get("telemetry"))
+                _log_activity("imagebank-engine", "imagebank", "translate", f"Translated {len(annotations)} label(s) to {target_lang}.")
+                self._send_json(200, res)
+
+            elif path == "/api/imagebank/worksheet-svg":
+                res_pair = body.get("resolution") if isinstance(body.get("resolution"), list) and len(body["resolution"]) == 2 else [1200, 900]
+                svg = render_blank_worksheet_svg(
+                    str(body.get("layer_0_clean_svg") or ""),
+                    body.get("leader_lines") if isinstance(body.get("leader_lines"), list) else [],
+                    body.get("worksheet_boxes") if isinstance(body.get("worksheet_boxes"), list) else [],
+                    (int(res_pair[0]), int(res_pair[1])),
+                )
+                self._send_json(200, {"worksheet_svg": svg})
+
+            elif path == "/api/imagebank/export-pptx":
+                bundle = body.get("bundle")
+                if not isinstance(bundle, dict):
+                    self._send_json(400, {"error": "Provide an Image Bank bundle object."})
+                    return
+                lang_code = str(body.get("lang_code") or "en")
+                raw = build_image_bank_pptx_bytes(bundle, lang_code=lang_code)
+                fname = f"{bundle.get('asset_id', 'image_bank')}_{lang_code}.pptx"
+                self._send_binary(raw, "application/vnd.openxmlformats-officedocument.presentationml.presentation", fname)
 
             elif path == "/api/ask":
                 q = str(body.get("question", ""))

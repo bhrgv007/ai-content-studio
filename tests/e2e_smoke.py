@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 
 PAGES = [
-    "/", "/qa.html", "/figure.html", "/convert.html", "/jats.html",
+    "/", "/qa.html", "/figure.html", "/imagebank.html", "/convert.html", "/jats.html",
     "/courseware.html", "/simulator.html", "/audio.html", "/ask.html",
     "/canon.html", "/widget.html", "/comic.html", "/narrator.html", "/regulatory.html",
 ]

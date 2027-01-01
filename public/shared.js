@@ -4,6 +4,7 @@ window.CS = (() => {
     { href: "/", id: "home", label: "Home", group: "core" },
     { href: "/qa.html", id: "qa", label: "QA Gate", group: "core" },
     { href: "/figure.html", id: "figure", label: "Figures", group: "core" },
+    { href: "/imagebank.html", id: "imagebank", label: "Image Bank", group: "core" },
     { href: "/convert.html", id: "convert", label: "Convert", group: "core" },
     { href: "/jats.html", id: "jats", label: "JATS XML", group: "core" },
     { href: "/regulatory.html", id: "regulatory", label: "Regulatory", group: "core" },

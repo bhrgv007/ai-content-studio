@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Interactive Image Bank: AI Content Studio</title>
+  <meta name="description" content="4-layer interactive image bank with lossless SVG stripping, blank worksheet box solver, multilingual RTL label swapping, and PPTX/SVG/IAB export." />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cs-chrome"></div>
+  <main id="main" class="shell">
+    <div class="toolbar">
+      <div>
+        <h1>Interactive Image Bank</h1>
+        <p class="sub">Convert any SVG or EPUB/DOCX/PPTX/HTML/XML package into a 4-layer interactive plate with clean master, collision-free blank worksheet, and multilingual labels.</p>
+      </div>
+      <div class="toolbar__actions">
+        <button type="button" class="btn btn--small" id="btn-export-clean" disabled>Clean SVG</button>
+        <button type="button" class="btn btn--small" id="btn-export-ws" disabled>Worksheet SVG</button>
+        <button type="button" class="btn btn--small" id="btn-export-iab" disabled>.iab JSON</button>
+        <button type="button" class="btn btn--small btn--primary" id="btn-export-pptx" disabled>Export PPTX</button>
+      </div>
+    </div>
+
+    <div class="box cw-creator">
+      <div class="cw-creator__head">
+        <h2>Ingest diagram or publishing package</h2>
+        <span class="hint">Lossless vector path for SVG/XML; package unpacker for EPUB/DOCX/PPTX</span>
+      </div>
+      <form id="ib-form" class="cw-form">
+        <div class="cw-options">
+          <input id="ib-file" class="input" type="file" accept=".svg,.epub,.docx,.pptx,.html,.htm,.xml" aria-label="Upload SVG or publishing package" />
+          <input id="ib-isbn" class="input" type="text" placeholder="ISBN (optional)" aria-label="ISBN" />
+          <input id="ib-chapter" class="input" type="text" placeholder="Chapter (optional)" aria-label="Chapter" />
+          <button type="submit" class="btn btn--primary">Build 4-layer plate</button>
+          <span class="mono-small" id="ib-status" aria-live="polite"></span>
+        </div>
+        <details style="margin-top:var(--space-sm)">
+          <summary class="mono-small" style="cursor:pointer">Or paste raw SVG markup directly</summary>
+          <textarea id="ib-svg-paste" class="input cw-textarea" rows="4" style="margin-top:var(--space-xs)" placeholder="<svg viewBox=&quot;0 0 800 500&quot;>...</svg>"></textarea>
+        </details>
+      </form>
+    </div>
+
+    <div id="ib-workspace" hidden>
+      <div class="stat-strip" id="ib-qa-strip">
+        <div class="stat-cell"><span class="stat-label">Pathway</span><strong class="stat-val" id="st-path">vector</strong></div>
+        <div class="stat-cell"><span class="stat-label">Zero-text gate</span><strong class="stat-val" id="st-zt">PASS</strong></div>
+        <div class="stat-cell"><span class="stat-label">Graph integrity</span><strong class="stat-val" id="st-gi">100%</strong></div>
+        <div class="stat-cell"><span class="stat-label">Box collision</span><strong class="stat-val" id="st-col">0%</strong></div>
+      </div>
+
+      <div class="box cw-output">
+        <div class="cw-creator__head">
+          <div class="seg-group" id="view-modes" role="group" aria-label="View mode">
+            <button type="button" class="seg is-selected" data-mode="labeled">Labeled</button>
+            <button type="button" class="seg" data-mode="worksheet">Blank worksheet</button>
+            <button type="button" class="seg" data-mode="clean">Clean figure</button>
+            <button type="button" class="seg" data-mode="quiz">Quiz reveal</button>
+          </div>
+          <div class="cw-options">
+            <label class="mono-small"><input type="checkbox" id="tog-labels" checked /> Labels</label>
+            <label class="mono-small"><input type="checkbox" id="tog-leaders" checked /> Leaders</label>
+            <label class="mono-small" for="lbl-size">Size</label>
+            <input id="lbl-size" type="range" min="10" max="24" value="14" />
+            <select id="ib-lang" class="input" aria-label="Active label language"><option value="en">EN</option></select>
+            <select id="ib-tr-target" class="input" aria-label="Translate labels to">
+              <option value="Spanish">Spanish</option>
+              <option value="German">German</option>
+              <option value="French">French</option>
+              <option value="Hindi">Hindi</option>
+              <option value="Arabic">Arabic (RTL)</option>
+              <option value="Chinese">Chinese</option>
+              <option value="Japanese">Japanese</option>
+            </select>
+            <button type="button" class="btn btn--small" id="btn-translate">Translate</button>
+          </div>
+        </div>
+        <div id="ib-stage" class="box" style="margin-top:var(--space-sm);overflow:auto;min-height:280px" aria-label="Interactive diagram viewport"></div>
+      </div>
+
+      <div class="section-head">
+        <h2>Layer controls and annotations</h2>
+        <span class="hint" id="ib-meta">Click a row toggle to show or hide individual labels and leader lines</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Show</th><th>ID</th><th>Class</th><th>Script / Dir</th><th>Label text</th></tr></thead>
+          <tbody id="ib-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+  <script src="./shared.js"></script>
+  <script>
+    CS.mountChrome("imagebank");
+    const $ = (s) => document.querySelector(s);
+    const $$ = (s) => Array.from(document.querySelectorAll(s));
+    let bundle = null;
+    let activeMode = "labeled";
+    let activeLang = "en";
+    const revealed = new Set();
+
+    function setExportsEnabled(on) {
+      ["#btn-export-clean", "#btn-export-ws", "#btn-export-iab", "#btn-export-pptx"].forEach((id) => { $(id).disabled = !on; });
+    }
+
+    function refreshLangSelect() {
+      const langs = new Set(["en"]);
+      ((bundle && bundle.annotations) || []).forEach((a) => Object.keys(a.translations || {}).forEach((k) => langs.add(k)));
+      $("#ib-lang").innerHTML = Array.from(langs).map((k) => `<option value="${CS.esc(k)}"${k === activeLang ? " selected" : ""}>${CS.esc(k.toUpperCase())}</option>`).join("");
+    }
+
+    function renderStage() {
+      if (!bundle) return;
+      const stage = $("#ib-stage");
+      if (bundle.pathway === "raster-needs-ocr" && bundle.data_url) {
+        stage.innerHTML = `<img src="${bundle.data_url}" alt="${CS.esc(bundle.asset_id)}" style="max-width:100%;height:auto;display:block" />`;
+        return;
+      }
+      const [w, h] = bundle.resolution || [1000, 700];
+      const showLabels = $("#tog-labels").checked;
+      const showLeaders = $("#tog-leaders").checked;
+      const fSize = Number($("#lbl-size").value) || 14;
+      const layer0Inner = String((bundle.layers && bundle.layers.layer_0_clean_svg) || "").replace(/^<svg\b[^>]*>|<\/svg>\s*$/gi, "");
+      const anns = bundle.annotations || [];
+      const lineMap = {};
+      ((bundle.state && bundle.state.leader_lines) || []).forEach((l) => { lineMap[l.id] = l; });
+      const boxMap = {};
+      ((bundle.state && bundle.state.worksheet_boxes) || []).forEach((b) => { boxMap[b.line_id] = b; });
+
+      let leadersSvg = "";
+      let boxesSvg = "";
+      let labelsSvg = "";
+
+      if (activeMode !== "clean" && showLeaders) {
+        anns.forEach((a) => {
+          if (!a.visible || !a.line_id || !lineMap[a.line_id]) return;
+          const ln = lineMap[a.line_id];
+          const [ax, ay] = ln.anchor_xy;
+          const [tx, ty] = ln.terminus_xy;
+          const col = CS.esc(ln.stroke_color || "currentColor");
+          const sw = Number(ln.stroke_width_px || 1.5);
+          const bx = boxMap[ln.id];
+          if ((activeMode === "worksheet" || activeMode === "quiz") && bx) {
+            const [cx, cy] = bx.connector_end_xy;
+            leadersSvg += `<polyline points="${ax},${ay} ${tx},${ty} ${cx},${cy}" fill="none" stroke="${col}" stroke-width="${sw}" />`;
+          } else {
+            leadersSvg += `<line x1="${ax}" y1="${ay}" x2="${tx}" y2="${ty}" stroke="${col}" stroke-width="${sw}" />`;
+          }
+          leadersSvg += `<circle cx="${ax}" cy="${ay}" r="${Math.max(2.5, sw + 1)}" fill="${col}" />`;
+        });
+      }
+
+      if (activeMode === "worksheet" || activeMode === "quiz") {
+        anns.forEach((a) => {
+          if (!a.visible || !a.line_id || !boxMap[a.line_id]) return;
+          const bx = boxMap[a.line_id];
+          const [x, y, bw, bh] = bx.rect;
+          const tr = (a.translations || {})[activeLang] || (a.translations || {}).en || {};
+          const txt = tr.text || "";
+          const dir = tr.dir || "ltr";
+          const col = CS.esc(bx.stroke_color || "currentColor");
+          const sw = Number(bx.stroke_width_px || 1.5);
+          const isRev = activeMode === "quiz" && revealed.has(a.id);
+          boxesSvg += `<g data-quiz-id="${CS.esc(a.id)}" style="cursor:${activeMode === "quiz" ? "pointer" : "default"}"><rect x="${x}" y="${y}" width="${bw}" height="${bh}" fill="var(--bg-panel, #f4f6f8)" stroke="${col}" stroke-width="${sw}" />`;
+          if (isRev) {
+            boxesSvg += `<text x="${x + bw / 2}" y="${y + bh / 2 + 4}" text-anchor="middle" direction="${dir}" font-family="inherit" font-size="${Math.min(fSize, 14)}">${CS.esc(txt)}</text>`;
+          }
+          boxesSvg += "</g>";
+        });
+      } else if (activeMode === "labeled" && showLabels) {
+        anns.forEach((a) => {
+          if (!a.visible) return;
+          const tr = (a.translations || {})[activeLang] || (a.translations || {}).en || {};
+          const txt = tr.text || "";
+          const dir = tr.dir || "ltr";
+          const [x0, y0, , y1] = a.bbox || [16, 16, 100, 36];
+          labelsSvg += `<text x="${x0}" y="${Math.round((y0 + y1) / 2 + fSize * 0.32)}" direction="${dir}" font-family="inherit" font-size="${fSize}" font-weight="${a.class === "TITLE" ? 800 : 500}">${CS.esc(txt)}</text>`;
+        });
+      }
+
+      stage.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" style="width:100%;max-height:540px;display:block" aria-label="4-layer diagram preview">${layer0Inner}${leadersSvg}${boxesSvg}${labelsSvg}</svg>`;
+      if (activeMode === "quiz") {
+        stage.querySelectorAll("[data-quiz-id]").forEach((el) => {
+          el.addEventListener("click", () => {
+            const id = el.getAttribute("data-quiz-id");
+            if (revealed.has(id)) revealed.delete(id); else revealed.add(id);
+            renderStage();
+          });
+        });
+      }
+    }
+
+    function renderRows() {
+      const anns = (bundle && bundle.annotations) || [];
+      $("#ib-rows").innerHTML = anns.map((a) => {
+        const tr = (a.translations || {})[activeLang] || (a.translations || {}).en || {};
+        return `<tr>
+          <td><input type="checkbox" data-ann-id="${CS.esc(a.id)}" ${a.visible ? "checked" : ""} aria-label="Toggle ${CS.esc(a.id)}" /></td>
+          <td>${CS.esc(a.id)}</td>
+          <td><span class="tag">${CS.esc(a.class || "LABEL")}</span></td>
+          <td>${CS.esc((a.script || "Latin") + " / " + (tr.dir || a.dir || "ltr"))}</td>
+          <td dir="${CS.esc(tr.dir || a.dir || "ltr")}">${CS.esc(tr.text || "")}</td>
+        </tr>`;
+      }).join("") || '<tr><td colspan="5">No structured text annotations detected.</td></tr>';
+      $$("#ib-rows input[data-ann-id]").forEach((chk) => {
+        chk.addEventListener("change", () => {
+          const a = bundle.annotations.find((x) => x.id === chk.dataset.annId);
+          if (a) { a.visible = chk.checked; renderStage(); }
+        });
+      });
+    }
+
+    function loadBundle(b) {
+      bundle = b;
+      activeLang = "en";
+      revealed.clear();
+      $("#ib-workspace").hidden = false;
+      setExportsEnabled(true);
+      const q = b.qa_gates || {};
+      const m = (b.state && b.state.metrics) || {};
+      $("#st-path").textContent = b.pathway === "vector-first-lossless" ? "Vector" : "Raster";
+      $("#st-zt").textContent = q.zero_text_gate ? (q.zero_text_gate.passed ? "PASS" : `${q.zero_text_gate.residual_char_count} ch`) : "N/A";
+      $("#st-gi").textContent = `${m.graph_integrity_percent ?? 100}%`;
+      $("#st-col").textContent = `${m.box_collision_rate_percent ?? 0}%`;
+      $("#ib-meta").textContent = `${b.asset_id} (${(b.annotations || []).length} label layers, hash ${b.fingerprint || "raster"})`;
+      refreshLangSelect();
+      renderRows();
+      renderStage();
+    }
+
+    $("#ib-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = $("#ib-file").files[0];
+      const pasted = $("#ib-svg-paste").value.trim();
+      if (!f && !pasted) { $("#ib-status").textContent = "Upload a file or paste SVG markup."; return; }
+      $("#ib-status").textContent = "Ingesting…";
+      try {
+        const body = { isbn: $("#ib-isbn").value.trim(), chapter: $("#ib-chapter").value.trim() };
+        if (f) { body.filename = f.name; body.content_base64 = await CS.readFileDataUrl(f); }
+        else { body.filename = "pasted.svg"; body.content_text = pasted; }
+        const res = await CS.api("/api/imagebank/ingest", { method: "POST", body: JSON.stringify(body) });
+        loadBundle(res.bundles[0]);
+        $("#ib-status").textContent = `Loaded ${res.count} plate(s) from ${res.filename}.`;
+      } catch (err) { $("#ib-status").textContent = err.message; }
+    });
+
+    $$("#view-modes .seg").forEach((btn) => btn.addEventListener("click", () => {
+      activeMode = btn.dataset.mode;
+      $$("#view-modes .seg").forEach((x) => x.classList.toggle("is-selected", x === btn));
+      renderStage();
+    }));
+    $("#tog-labels").addEventListener("change", renderStage);
+    $("#tog-leaders").addEventListener("change", renderStage);
+    $("#lbl-size").addEventListener("input", renderStage);
+    $("#ib-lang").addEventListener("change", () => { activeLang = $("#ib-lang").value; renderRows(); renderStage(); });
+
+    $("#btn-translate").addEventListener("click", async () => {
+      if (!bundle || !(bundle.annotations || []).length) return;
+      const target = $("#ib-tr-target").value;
+      $("#ib-status").textContent = `Translating to ${target}…`;
+      try {
+        const res = await CS.api("/api/imagebank/translate", {
+          method: "POST",
+          body: JSON.stringify({ annotations: bundle.annotations, target_language: target, llm_config: CS.getLlmConfig() }),
+        });
+        bundle.annotations = res.annotations;
+        activeLang = res.lang_code;
+        refreshLangSelect();
+        renderRows();
+        renderStage();
+        $("#ib-status").textContent = `Translated to ${target} (${res.model}).`;
+      } catch (err) { $("#ib-status").textContent = err.message; }
+    });
+
+    $("#btn-export-clean").addEventListener("click", () => {
+      if (!bundle || !bundle.layers) return;
+      CS.downloadBlob(bundle.layers.layer_0_clean_svg, `${bundle.asset_id}_clean.svg`, "image/svg+xml");
+    });
+    $("#btn-export-ws").addEventListener("click", () => {
+      if (!bundle || !bundle.layers) return;
+      CS.downloadBlob(bundle.layers.worksheet_svg, `${bundle.asset_id}_worksheet.svg`, "image/svg+xml");
+    });
+    $("#btn-export-iab").addEventListener("click", () => {
+      if (!bundle) return;
+      CS.downloadBlob(JSON.stringify(bundle, null, 2), `${bundle.asset_id}.iab.json`, "application/json");
+    });
+    $("#btn-export-pptx").addEventListener("click", async () => {
+      if (!bundle) return;
+      const res = await fetch("/api/imagebank/export-pptx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle, lang_code: activeLang }),
+      });
+      if (!res.ok) { $("#ib-status").textContent = "PPTX export failed."; return; }
+      CS.downloadBlob(await res.blob(), `${bundle.asset_id}_${activeLang}.pptx`);
+    });
+  </script>
+</body>
+</html>

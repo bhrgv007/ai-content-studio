@@ -458,4 +458,60 @@ if __name__ == "__main__":
     assert worker_status()["mode"] == "in-process-stdlib"
     print("INFRA ADAPTER CHECKS PASSED (storage fallback, Bearer RBAC, upload/worker status)")
 
+    # New Plan 1 & Plan 2 engines: Multilingual Diagram Pipeline + 4-Layer Interactive Image Bank
+    import random as _rnd, zipfile as _ibzf
+    from engines.diagram_pipeline_engine import detect_script_and_dir, run_diagram_pipeline
+    from engines.image_bank_engine import strip_svg_to_iab_bundle, build_image_bank_pptx_bytes, translate_iab_labels
+    from ml.synthetic_diagram_generator import generate_sample
+
+    assert detect_script_and_dir("الأبهر")["script"] == "Arabic" and detect_script_and_dir("الأبهر")["dir"] == "rtl"
+    assert detect_script_and_dir("महाधमनी")["script"] == "Devanagari"
+    assert detect_script_and_dir("主动脉")["script"] == "CJK"
+    assert detect_script_and_dir("Аорта")["script"] == "Cyrillic"
+
+    # Dense overlapping labels must relax to 0.0% collision rate
+    dense_texts = [{"id": f"t{i}", "text": f"Structure {i}", "bbox": [40, 100 + i * 6, 150, 118 + i * 6]} for i in range(6)]
+    dense_lines = [{"id": f"l{i}", "anchor_xy": [420, 200 + i * 25], "terminus_xy": [160, 109 + i * 6]} for i in range(6)]
+    dp = run_diagram_pipeline(image_id="dense_test", resolution=(1000, 700), text_elements=dense_texts, leader_lines=dense_lines)
+    assert dp["metrics"]["box_collision_rate_percent"] == 0.0
+    assert dp["qa_gates"]["graph_integrity_gate"]["passed"] is True
+    assert dp["qa_gates"]["zero_text_gate"]["passed"] is True
+
+    # Zero-text gate catches residual OCR text and produces dilated retry box
+    dp_res = run_diagram_pipeline(
+        image_id="res_test",
+        resolution=(1000, 700),
+        text_elements=dense_texts[:1],
+        leader_lines=dense_lines[:1],
+        residual_ocr_texts=[{"text": "Aorta", "bbox": [50, 50, 90, 68]}],
+    )
+    assert dp_res["qa_gates"]["zero_text_gate"]["passed"] is False
+    assert dp_res["qa_gates"]["zero_text_gate"]["residual_char_count"] == 5
+
+    # Lossless SVG -> 4-layer .iab bundle round-trip using synthetic generator
+    syn = generate_sample(1, _rnd.Random(7))
+    bundle = strip_svg_to_iab_bundle(syn["input_labeled.svg"], asset_id=syn["id"])
+    assert bundle["pathway"] == "vector-first-lossless"
+    assert "<text" not in bundle["layers"]["layer_0_clean_svg"].lower()
+    assert len(bundle["annotations"]) == 4
+    assert bundle["state"]["metrics"]["box_collision_rate_percent"] == 0.0
+    assert "<rect" in bundle["layers"]["worksheet_svg"]
+
+    # PPTX export produces a valid OOXML zip archive
+    pptx_bytes = build_image_bank_pptx_bytes(bundle, lang_code="en")
+    with _ibzf.ZipFile(_io.BytesIO(pptx_bytes)) as zf:
+        assert any(n.startswith("ppt/slides/slide") for n in zf.namelist())
+
+    # Multilingual translation with automatic RTL direction assignment
+    fake_tr = {
+        "model": "openai/gpt-4o-mini",
+        "base_url": "https://openrouter.ai/api/v1",
+        "telemetry": {"latency_ms": 80, "total_tokens": 90},
+        "data": {"translations": [{"id": bundle["annotations"][0]["id"], "text": "الأبهر"}]},
+    }
+    with mock.patch("engines.image_bank_engine.chat_json", return_value=fake_tr):
+        tr_res = translate_iab_labels(bundle["annotations"], "Arabic", llm_config={"api_key": "test"})
+    assert tr_res["annotations"][0]["translations"]["arabic"]["dir"] == "rtl"
+    print("DIAGRAM PIPELINE & INTERACTIVE IMAGE BANK PASS (multilingual scripts, 0% collisions, lossless SVG, PPTX, RTL)")
+
     print("ALL ENGINE TESTS PASSED")
