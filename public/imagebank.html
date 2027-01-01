@@ -76,6 +76,11 @@
               <option value="Japanese">Japanese</option>
             </select>
             <button type="button" class="btn btn--small" id="btn-translate">Translate</button>
+            <select id="ib-ai-model" class="input" hidden aria-label="Image edit model">
+              <option value="google/gemini-2.5-flash-image-preview">Nano Banana (Gemini)</option>
+              <option value="black-forest-labs/flux.1-kontext-pro">FLUX.1 Kontext</option>
+              <option value="qwen/qwen-image-edit">Qwen-Image-Edit (Open)</option>
+            </select>
             <button type="button" class="btn btn--small" id="btn-ai-clean" hidden>AI Clean</button>
             <button type="button" class="btn btn--small btn--primary" id="btn-ai-ws" hidden>AI Worksheet</button>
           </div>
@@ -271,6 +276,7 @@
       $("#ib-meta").textContent = `${b.asset_id} (${(b.annotations || []).length} label layers, hash ${b.fingerprint || "raster"})`;
       refreshLangSelect();
       const showAi = Boolean(b.pathway && b.pathway.startsWith("raster") && b.layers && b.layers.original_data_url);
+      $("#ib-ai-model").hidden = !showAi;
       $("#btn-ai-clean").hidden = !showAi;
       $("#btn-ai-ws").hidden = !showAi;
       renderRows();
@@ -343,14 +349,49 @@
     }
 
     function sampleBorderBg(data, w, h) {
-      const rs = [], gs = [], bs = [];
-      for (let x = 0; x < w; x += 4) {
-        [0, 1, h - 2, h - 1].forEach((y) => {
+      // Quantized RGB histogram mode across the image (weighted away from outermost photo border
+      // so notebook photos like Human Eye never pick up a dark wooden desk as background!)
+      const buckets = new Map();
+      const xStart = Math.floor(w * 0.06), xEnd = Math.ceil(w * 0.94);
+      const yStart = Math.floor(h * 0.08), yEnd = Math.ceil(h * 0.92);
+      for (let y = yStart; y < yEnd; y += 4) {
+        for (let x = xStart; x < xEnd; x += 4) {
           const idx = (y * w + x) * 4;
-          rs.push(data[idx]); gs.push(data[idx + 1]); bs.push(data[idx + 2]);
-        });
+          const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+          if (Math.max(r, g, b) - Math.min(r, g, b) > 28) continue; // ignore colored artwork
+          const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+          buckets.set(key, (buckets.get(key) || 0) + 1);
+        }
       }
-      const med = (a) => { a.sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 255; };
+      if (!buckets.size) return [255, 255, 255];
+      let bestKey = 0xfff, bestCnt = -1;
+      for (const [k, c] of buckets.entries()) {
+        if (c > bestCnt) { bestCnt = c; bestKey = k; }
+      }
+      return [((bestKey >> 8) & 15) * 16 + 8, ((bestKey >> 4) & 15) * 16 + 8, (bestKey & 15) * 16 + 8];
+    }
+
+    function localBgAt(d, w, h, x, y, bg, isDark) {
+      const rs = [], gs = [], bs = [];
+      const bgLum = (bg[0] + bg[1] + bg[2]) / 3;
+      for (let dy = -6; dy <= 6; dy += 3) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (let dx = -6; dx <= 6; dx += 3) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          if (nx < 0 || nx >= w) continue;
+          const idx = (ny * w + nx) * 4;
+          const r = d[idx], g = d[idx + 1], b = d[idx + 2];
+          const lum = (r + g + b) / 3;
+          // Only sample neighborhood pixels that match background luminance side
+          if (isDark ? lum < bgLum + 40 : lum > bgLum - 40) {
+            rs.push(r); gs.push(g); bs.push(b);
+          }
+        }
+      }
+      if (rs.length < 3) return bg;
+      const med = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; };
       return [med(rs), med(gs), med(bs)];
     }
 
@@ -427,8 +468,17 @@
       const bg = sampleBorderBg(d, w, h);
       const { prot, protCount } = buildProtectedSubjectMask(d, w, h, bg);
 
+      const bgLum = (bg[0] + bg[1] + bg[2]) / 3;
+      const isDarkBg = bgLum < 110;
+      const isTextInk = (r, g, b) => {
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        const lum = (r + g + b) / 3;
+        if (sat > 24) return false;
+        return isDarkBg ? (lum > bgLum + 38) : (lum < bgLum - 28);
+      };
+
       // Layer 0 (Clean Figure V1):
-      //   - Outside subject: remove ALL neutral dark ink (text + title + leader lines)
+      //   - Outside subject: remove neutral ink (dark on light bg, OR bright on dark bg) using LOCAL patch bg
       //   - Inside subject: heal thin 1-2px horizontal dark neutral leader stripes via vertical interpolation
       const v1 = new Uint8ClampedArray(d);
       const v2 = new Uint8ClampedArray(d);
@@ -438,14 +488,14 @@
           const i = y * w + x;
           const idx = i * 4;
           const r = d[idx], g = d[idx + 1], b = d[idx + 2];
-          const dist = Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]);
           const sat = Math.max(r, g, b) - Math.min(r, g, b);
           if (!prot[i]) {
-            if (dist > 20 && sat <= 24) {
-              v1[idx] = bg[0]; v1[idx + 1] = bg[1]; v1[idx + 2] = bg[2];
+            if (isTextInk(r, g, b)) {
+              const lbg = localBgAt(d, w, h, x, y, bg, isDarkBg);
+              v1[idx] = lbg[0]; v1[idx + 1] = lbg[1]; v1[idx + 2] = lbg[2];
+              ink[i] = 1;
             }
-            if (dist > 26 && sat <= 24) ink[i] = 1;
-          } else if (sat <= 16 && (r + g + b) < 520 && y >= 2 && y < h - 2) {
+          } else if (!isDarkBg && sat <= 16 && (r + g + b) < 520 && y >= 2 && y < h - 2) {
             const aIdx = ((y - 2) * w + x) * 4;
             const bIdx = ((y + 2) * w + x) * 4;
             const lum = r + g + b;
@@ -502,7 +552,8 @@
               const nIdx = ni * 4;
               const sat = Math.max(d[nIdx], d[nIdx + 1], d[nIdx + 2]) - Math.min(d[nIdx], d[nIdx + 1], d[nIdx + 2]);
               if (sat <= 24) {
-                v2[nIdx] = bg[0]; v2[nIdx + 1] = bg[1]; v2[nIdx + 2] = bg[2];
+                const lbg = localBgAt(d, w, h, nx, ny, bg, isDarkBg);
+                v2[nIdx] = lbg[0]; v2[nIdx + 1] = lbg[1]; v2[nIdx + 2] = lbg[2];
               }
             }
           }
@@ -521,10 +572,9 @@
             if (prot[i]) continue;
             const idx = i * 4;
             const r = v2[idx], g = v2[idx + 1], b = v2[idx + 2];
-            const dist = Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]);
-            const sat = Math.max(r, g, b) - Math.min(r, g, b);
-            if (dist > 22 && sat <= 24) {
-              v2[idx] = bg[0]; v2[idx + 1] = bg[1]; v2[idx + 2] = bg[2];
+            if (isTextInk(r, g, b)) {
+              const lbg = localBgAt(d, w, h, x, y, bg, isDarkBg);
+              v2[idx] = lbg[0]; v2[idx + 1] = lbg[1]; v2[idx + 2] = lbg[2];
             }
           }
         }
@@ -688,12 +738,14 @@
     });
     async function runAiRestore(mode) {
       if (!bundle || !bundle.layers || !bundle.layers.original_data_url) return;
-      $("#ib-status").textContent = `Generating natural ${mode} image via AI model…`;
+      const imgModel = $("#ib-ai-model").value || "google/gemini-2.5-flash-image-preview";
+      $("#ib-status").textContent = `Generating natural ${mode} image via ${imgModel}…`;
       try {
         const res = await CS.api("/api/imagebank/ai-restore", {
           method: "POST",
           body: JSON.stringify({
             mode,
+            image_model: imgModel,
             image_data_url: bundle.layers.original_data_url,
             llm_config: CS.getLlmConfig(),
           }),

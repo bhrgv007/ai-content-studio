@@ -953,17 +953,18 @@ class handler(BaseHTTPRequestHandler):
                 img_model = str(body.get("image_model") or "google/gemini-2.5-flash-image-preview").strip()
                 if mode == "worksheet":
                     prompt = (
-                        "Edit this educational diagram into a clean blank student worksheet. "
-                        "Remove ALL text labels, titles, captions, and watermarks cleanly. "
-                        "Keep the exact illustration, colors, anatomy, proportions, background, and EVERY leader line and pointer dot in their exact positions. "
-                        "At the outer end of each leader line, draw a neat, uniform, empty white rectangular box with a thin dark border. "
-                        "Do not overlap any boxes and do not add any text anywhere."
+                        "Transform this diagram into a clean blank student worksheet following these exact rules: "
+                        "1) Remove ALL text across every script (titles, structural labels, sub-labels, parenthetical notes, numeric part tags, credits, watermarks, scale text, and captions). "
+                        "2) Preserve the exact underlying illustration, colors, anatomy/subject edges, and EVERY leader line, bracket, extension line, pointer dot, and arrowhead in its exact original position without shortening or severing lines. "
+                        "3) At the outer terminus of each leader line or bracket, draw a neat, uniform, opaque empty rectangular label box filled with the matching background color and a thin 1-1.5px border matched to the leader line color. "
+                        "4) Align left-side boxes flush into a clean column and right-side boxes flush into a clean column with 8-12px vertical clearance and ZERO overlapping boxes. Do not add any text anywhere."
                     )
                 else:
                     prompt = (
-                        "Edit this educational diagram into a completely clean unlabeled master figure. "
-                        "Remove ALL text labels, titles, captions, watermarks, pointer dots, arrows, and leader lines cleanly. "
-                        "Reconstruct and preserve the exact underlying illustration, anatomy, vessels, shading, colors, outlines, and solid clean background naturally with zero distortion or leftover stripes."
+                        "Transform this diagram into a completely clean unlabeled master figure following these exact rules: "
+                        "1) Remove ALL text across every script (titles, labels, sub-labels, numeric part tags, watermarks, credits, legends, scale tags) AND remove ALL leader lines, brackets, pointers, dots, and arrows with zero orphaned remnants. "
+                        "2) Reconstruct and match the exact original background (pure white #FFFFFF, aged parchment grain, dark backdrop, or grid) seamlessly. "
+                        "3) Preserve and naturally restore the exact underlying illustration, anatomy, vessels, contours, shading, colors, and outlines without divots, smudges, blur, or distortion."
                     )
                 res = edit_image_via_llm(
                     image_data_url=img_url,

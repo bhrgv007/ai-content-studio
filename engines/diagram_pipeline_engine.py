@@ -21,6 +21,8 @@ _SCRIPT_RANGES: List[Tuple[str, int, int, str]] = [
     ("Arabic", 0x0600, 0x06FF, "rtl"),
     ("Arabic", 0x0750, 0x077F, "rtl"),
     ("Hebrew", 0x0590, 0x05FF, "rtl"),
+    ("Armenian", 0x0530, 0x058F, "ltr"),
+    ("Georgian", 0x10A0, 0x10FF, "ltr"),
     ("Devanagari", 0x0900, 0x097F, "ltr"),
     ("Bengali", 0x0980, 0x09FF, "ltr"),
     ("Thai", 0x0E00, 0x0E7F, "ltr"),
