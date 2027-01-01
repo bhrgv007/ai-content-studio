@@ -897,7 +897,8 @@ class handler(BaseHTTPRequestHandler):
                     draft_base64=str(body.get("draft_base64", "")),
                     llm_config=body.get("llm_config") if isinstance(body.get("llm_config"), dict) else None,
                 )
-                _ACTIVITY_LOG.insert(0, make_activity("canon-engine", "canon", "continuity_check", f"Checked '{res['draft']['filename']}': {res['count']} contradiction(s)."))
+                record_llm_telemetry("canon", res.get("telemetry"))
+                _log_activity("canon-engine", "canon", "continuity_check", f"Checked '{res['draft']['filename']}': {res['count']} contradiction(s).")
                 self._send_json(200, res)
 
             elif path == "/api/diagram/process":

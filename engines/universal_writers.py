@@ -74,7 +74,11 @@ def build_pptx_bytes(book: Dict[str, Any]) -> bytes:
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        overrides = []
+        overrides = [
+            '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
+        ]
+        sld_ids = []
+        prs_rels = []
         for idx, sblocks in enumerate(slides, start=1):
             t_runs = "".join(
                 f'<a:p><a:r><a:t>{_esc(b.get("text", "")[:240])}</a:t></a:r></a:p>'
@@ -84,14 +88,55 @@ def build_pptx_bytes(book: Dict[str, Any]) -> bytes:
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                 '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
                 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
-                f'<p:cSld><p:spTree><p:sp><p:txBody>{t_runs}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+                '<p:cSld><p:spTree>'
+                '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+                '<p:grpSpPr/>'
+                '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Content"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+                '<p:spPr><a:xfrm><a:off x="457200" y="457200"/><a:ext cx="8229600" cy="5943600"/></a:xfrm>'
+                '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
+                f'<p:txBody><a:bodyPr/><a:lstStyle/>{t_runs}</p:txBody></p:sp>'
+                '</p:spTree></p:cSld></p:sld>'
             )
             zf.writestr(f"ppt/slides/slide{idx}.xml", slide_xml)
-            overrides.append(f'<Override PartName="/ppt/slides/slide{idx}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>')
+            overrides.append(
+                f'<Override PartName="/ppt/slides/slide{idx}.xml" '
+                'ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
+            )
+            rid = f"rId{idx}"
+            sld_ids.append(f'<p:sldId id="{255 + idx}" r:id="{rid}"/>')
+            prs_rels.append(
+                f'<Relationship Id="{rid}" '
+                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" '
+                f'Target="slides/slide{idx}.xml"/>'
+            )
+        zf.writestr(
+            "_rels/.rels",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+            'Target="ppt/presentation.xml"/></Relationships>',
+        )
+        zf.writestr(
+            "ppt/presentation.xml",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            f'<p:sldIdLst>{"".join(sld_ids)}</p:sldIdLst>'
+            '<p:sldSz cx="9144000" cy="6858000" type="screen4x3"/>'
+            '<p:notesSz cx="6858000" cy="9144000"/></p:presentation>',
+        )
+        zf.writestr(
+            "ppt/_rels/presentation.xml.rels",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f'{"".join(prs_rels)}</Relationships>',
+        )
         zf.writestr(
             "[Content_Types].xml",
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
             '<Default Extension="xml" ContentType="application/xml"/>'
             + "".join(overrides) + '</Types>',
         )
@@ -114,13 +159,23 @@ def build_epub_bytes(book: Dict[str, Any]) -> bytes:
         f'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="{lang}" lang="{lang}">'
         f'<head><title>{title}</title></head><body>' + "\n".join(body_parts) + '</body></html>'
     )
+    nav_xhtml = (
+        f'<?xml version="1.0" encoding="UTF-8"?>'
+        f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{lang}" lang="{lang}">'
+        f'<head><title>{title}</title></head><body>'
+        f'<nav epub:type="toc" id="toc"><h1>{title}</h1><ol><li><a href="chapter1.xhtml">{title}</a></li></ol></nav>'
+        f'</body></html>'
+    )
     opf = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">'
         f'<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
         f'<dc:identifier id="uid">urn:uuid:{_esc(book.get("id", "book"))}</dc:identifier>'
         f'<dc:title>{title}</dc:title><dc:language>{lang}</dc:language></metadata>'
-        '<manifest><item id="ch1" href="chapter1.xhtml" media-type="application/xhtml+xml"/></manifest>'
+        '<manifest>'
+        '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+        '<item id="ch1" href="chapter1.xhtml" media-type="application/xhtml+xml"/>'
+        '</manifest>'
         '<spine><itemref idref="ch1"/></spine></package>'
     )
     container = (
@@ -134,6 +189,7 @@ def build_epub_bytes(book: Dict[str, Any]) -> bytes:
         zf.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
         zf.writestr("META-INF/container.xml", container)
         zf.writestr("OEBPS/content.opf", opf)
+        zf.writestr("OEBPS/nav.xhtml", nav_xhtml)
         zf.writestr("OEBPS/chapter1.xhtml", chapter_xhtml)
     return buf.getvalue()
 

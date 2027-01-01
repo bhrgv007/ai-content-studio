@@ -497,11 +497,22 @@ if __name__ == "__main__":
     assert bundle["state"]["metrics"]["box_collision_rate_percent"] == 0.0
     assert "<rect" in bundle["layers"]["worksheet_svg"]
 
-    # PPTX export produces a valid OOXML zip archive with speaker notes
+    # PPTX export produces a valid OOXML zip archive with full rels + presentation + speaker notes
     pptx_bytes = build_image_bank_pptx_bytes(bundle, lang_code="en")
     with _ibzf.ZipFile(_io.BytesIO(pptx_bytes)) as zf:
-        assert any(n.startswith("ppt/slides/slide") for n in zf.namelist())
-        assert "ppt/notesSlides/notesSlide1.xml" in zf.namelist()
+        names = set(zf.namelist())
+        assert "_rels/.rels" in names
+        assert "ppt/presentation.xml" in names
+        assert "ppt/_rels/presentation.xml.rels" in names
+        assert any(n.startswith("ppt/slides/slide") for n in names)
+        assert "ppt/notesSlides/notesSlide1.xml" in names
+
+    # EPUB 3.3 export includes required nav.xhtml
+    from engines.universal_writers import build_epub_bytes
+    epub_bytes = build_epub_bytes({"id": "ep_test", "title": "Test EPUB", "blocks": [{"type": "paragraph", "text": "Hello"}]})
+    with _ibzf.ZipFile(_io.BytesIO(epub_bytes)) as zf:
+        assert "OEBPS/nav.xhtml" in zf.namelist()
+        assert b'properties="nav"' in zf.read("OEBPS/content.opf")
 
     # Multilingual translation with automatic RTL direction assignment (offline termbase + LLM fallback)
     from engines.image_bank_engine import lookup_termbase
