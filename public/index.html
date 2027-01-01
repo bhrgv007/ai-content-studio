@@ -96,6 +96,12 @@
         <div class="stat-cell"><span class="stat-label">Avg latency</span><strong class="stat-val" id="tel-lat">0 ms</strong></div>
         <div class="stat-cell"><span class="stat-label">Formats supported</span><strong class="stat-val">13</strong></div>
       </div>
+      <div class="stat-strip" id="infra-strip" style="margin-top:var(--space-sm);margin-bottom:0">
+        <div class="stat-cell"><span class="stat-label">Storage</span><strong class="stat-val" id="inf-storage">in-memory</strong></div>
+        <div class="stat-cell"><span class="stat-label">Auth mode</span><strong class="stat-val" id="inf-auth">open-demo</strong></div>
+        <div class="stat-cell"><span class="stat-label">Max upload</span><strong class="stat-val" id="inf-upload">4 MB</strong></div>
+        <div class="stat-cell"><span class="stat-label">Vision worker</span><strong class="stat-val" id="inf-worker">ONNX WASM</strong></div>
+      </div>
       <div id="mcp-out" hidden></div>
     </div>
 
@@ -165,6 +171,11 @@
         $("#tel-calls").textContent = String(t.llm_calls || 0);
         $("#tel-tokens").textContent = String(t.total_tokens || 0);
         $("#tel-lat").textContent = `${t.avg_latency_ms || 0} ms`;
+        const inf = await CS.api("/api/infra/status");
+        $("#inf-storage").textContent = (inf.storage && inf.storage.mode) || "in-memory";
+        $("#inf-auth").textContent = (inf.auth && inf.auth.mode) || "open-demo";
+        $("#inf-upload").textContent = `${(inf.uploads && inf.uploads.max_upload_mb) || 4} MB`;
+        $("#inf-worker").textContent = inf.worker && inf.worker.configured ? "LaMa Worker" : "ONNX WASM";
       } catch {
         $("#activity-rows").innerHTML = '<tr><td colspan="5">Unable to load activity log.</td></tr>';
       }

@@ -173,6 +173,14 @@ window.CS = (() => {
     `;
     document.getElementById("cs-btn-models").addEventListener("click", openModelModal);
     updateSourceChip();
+    if (!document.getElementById("cs-footer")) {
+      const ftr = document.createElement("footer");
+      ftr.id = "cs-footer";
+      ftr.className = "shell";
+      ftr.style.cssText = "margin-top:var(--space-xl);padding-top:var(--space-md);padding-bottom:var(--space-lg);border-top:var(--rule-hair) solid var(--color-ink);display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-sm)";
+      ftr.innerHTML = `<span class="mono-small">AI Content Studio &nbsp;|&nbsp; 15 modular tools, 13 formats</span><div class="toolbar__actions"><a class="mono-small" href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI 3.1</a><a class="mono-small" href="/api/infra/status" target="_blank" rel="noopener">System status</a><a class="mono-small" href="https://colab.research.google.com/github/bhrgv007/ai-content-studio/blob/main/ml/train_image_bank_colab.ipynb" target="_blank" rel="noopener">Colab trainer</a><a class="mono-small" href="https://github.com/bhrgv007/ai-content-studio" target="_blank" rel="noopener">GitHub</a></div>`;
+      document.body.appendChild(ftr);
+    }
   }
 
   return { esc, api, getLlmConfig, saveLlmConfig, getActiveBook, setActiveBook, readFileDataUrl, downloadBlob, mountChrome, openModelModal, FORMATS_ACCEPT };
