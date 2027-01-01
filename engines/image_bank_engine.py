@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import base64
 import copy
+import csv
 import html
 import io
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .core import MAX_BASE64_DECODED_BYTES, MAX_ZIP_ENTRIES, _read_zip_entry_safe, now_iso, sha256_text
@@ -298,40 +300,129 @@ def extract_figures_from_package(
     return figures
 
 
+_LANG_ALIAS = {
+    "english": "en", "en": "en",
+    "spanish": "es", "español": "es", "es": "es",
+    "german": "de", "deutsch": "de", "de": "de",
+    "french": "fr", "français": "fr", "fr": "fr",
+    "hindi": "hi", "हिन्दी": "hi", "hi": "hi",
+    "arabic": "ar", "العربية": "ar", "ar": "ar",
+    "chinese": "zh", "中文": "zh", "zh": "zh",
+    "japanese": "ja", "日本語": "ja", "ja": "ja",
+}
+
+_TERMBASE_CACHE: Optional[Dict[str, Dict[str, str]]] = None
+
+
+def _load_termbase() -> Dict[str, Dict[str, str]]:
+    global _TERMBASE_CACHE
+    if _TERMBASE_CACHE is not None:
+        return _TERMBASE_CACHE
+    tb_path = Path(__file__).resolve().parent / "termbase.tsv"
+    table: Dict[str, Dict[str, str]] = {}
+    if tb_path.is_file():
+        with tb_path.open("r", encoding="utf-8") as fh:
+            reader = csv.DictReader(fh, delimiter="\t")
+            for row in reader:
+                en_key = " ".join((row.get("en") or "").lower().split())
+                if en_key:
+                    table[en_key] = {k: (v or "").strip() for k, v in row.items() if k and v}
+    _TERMBASE_CACHE = table
+    return table
+
+
+def lookup_termbase(term: str, target_lang: str) -> Optional[str]:
+    """Instant offline lookup across the 132-term, 8-language anatomical termbase."""
+    code = _LANG_ALIAS.get(str(target_lang or "").strip().lower(), "")
+    if not code:
+        return None
+    norm = " ".join(str(term or "").lower().split())
+    row = _load_termbase().get(norm)
+    if not row:
+        return None
+    return row.get(code) or None
+
+
 def translate_iab_labels(
     annotations: List[Dict[str, Any]],
     target_lang: str,
     llm_config: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Translate structured Image Bank labels into any target language with automatic RTL detection."""
+    """Translate structured Image Bank labels using offline 8-language termbase first,
+    then falling back to LLM only for terms not present in the termbase.
+    """
     import json as _json
-    items = [
-        {"id": a["id"], "text": (a.get("translations", {}).get("en") or {}).get("text", "")}
-        for a in annotations
-        if (a.get("translations", {}).get("en") or {}).get("text", "").strip()
-    ]
-    if not items:
-        raise ValueError("No label text found to translate.")
-
-    res = chat_json(
-        system_prompt=(
-            f"You are a scientific/medical terminology translator. Translate each diagram label accurately into '{target_lang}'. "
-            "Keep anatomical/technical terms concise so they fit diagram boxes. Respond strictly with valid JSON:\n"
-            '{"translations": [{"id": "txt_01", "text": "..."}]}'
-        ),
-        user_prompt=_json.dumps(items, ensure_ascii=False),
-        user_cfg=llm_config,
-        timeout=35,
-    )
-    lang_code = re.sub(r"[^a-z0-9-]", "", target_lang.lower())[:8] or "tr"
-    translated_map = {str(t.get("id")): str(t.get("text") or "").strip() for t in (res["data"].get("translations") or [])}
+    lang_code = _LANG_ALIAS.get(target_lang.strip().lower()) or re.sub(r"[^a-z0-9-]", "", target_lang.lower())[:8] or "tr"
     out_annotations = copy.deepcopy(annotations)
+    missing: List[Dict[str, str]] = []
+    tb_hits = 0
+
     for a in out_annotations:
-        new_txt = translated_map.get(a["id"])
-        if new_txt:
-            sd = detect_script_and_dir(new_txt)
-            a.setdefault("translations", {})[lang_code] = {"text": new_txt, "dir": sd["dir"]}
-    return {"language": target_lang, "lang_code": lang_code, "model": res["model"], "telemetry": res.get("telemetry"), "annotations": out_annotations}
+        src_txt = (a.get("translations", {}).get("en") or {}).get("text", "").strip()
+        if not src_txt:
+            continue
+        hit = lookup_termbase(src_txt, target_lang)
+        if hit:
+            sd = detect_script_and_dir(hit)
+            a.setdefault("translations", {})[lang_code] = {"text": hit, "dir": sd["dir"], "source": "termbase"}
+            tb_hits += 1
+        else:
+            missing.append({"id": a["id"], "text": src_txt})
+
+    # If every label matched the offline termbase, return instantaneously (0 API cost!)
+    if not missing:
+        return {
+            "language": target_lang,
+            "lang_code": lang_code,
+            "model": "offline-termbase-132",
+            "termbase_hits": tb_hits,
+            "llm_translated": 0,
+            "unmatched_count": 0,
+            "telemetry": None,
+            "annotations": out_annotations,
+        }
+
+    # Try LLM for remaining unmatched labels; if no key configured, return partial termbase hits honestly
+    try:
+        res = chat_json(
+            system_prompt=(
+                f"You are a scientific/medical terminology translator. Translate each diagram label accurately into '{target_lang}'. "
+                "Keep anatomical/technical terms concise so they fit diagram boxes. Respond strictly with valid JSON:\n"
+                '{"translations": [{"id": "txt_01", "text": "..."}]}'
+            ),
+            user_prompt=_json.dumps(missing, ensure_ascii=False),
+            user_cfg=llm_config,
+            timeout=35,
+        )
+        translated_map = {str(t.get("id")): str(t.get("text") or "").strip() for t in (res["data"].get("translations") or [])}
+        for a in out_annotations:
+            new_txt = translated_map.get(a["id"])
+            if new_txt:
+                sd = detect_script_and_dir(new_txt)
+                a.setdefault("translations", {})[lang_code] = {"text": new_txt, "dir": sd["dir"], "source": "llm"}
+        return {
+            "language": target_lang,
+            "lang_code": lang_code,
+            "model": res["model"],
+            "termbase_hits": tb_hits,
+            "llm_translated": len(translated_map),
+            "unmatched_count": max(0, len(missing) - len(translated_map)),
+            "telemetry": res.get("telemetry"),
+            "annotations": out_annotations,
+        }
+    except ValueError:
+        if tb_hits > 0:
+            return {
+                "language": target_lang,
+                "lang_code": lang_code,
+                "model": "offline-termbase-partial",
+                "termbase_hits": tb_hits,
+                "llm_translated": 0,
+                "unmatched_count": len(missing),
+                "telemetry": None,
+                "annotations": out_annotations,
+            }
+        raise
 
 
 def build_image_bank_pptx_bytes(bundle: Dict[str, Any], lang_code: str = "en") -> bytes:

@@ -373,6 +373,7 @@ class handler(BaseHTTPRequestHandler):
                             "/api/imagebank/ingest": {"post": {"summary": "Lossless SVG stripper or EPUB/DOCX/PPTX figure extractor into 4-layer .iab bundle"}},
                             "/api/imagebank/translate": {"post": {"summary": "Translate Image Bank labels with automatic RTL detection"}},
                             "/api/imagebank/ai-restore": {"post": {"summary": "Optional generative image edit (Nano Banana / Gemini Flash Image via OpenRouter) for natural V1 Clean or V2 Blank Worksheet"}},
+                            "/api/imagebank/worker-info": {"get": {"summary": "Probe external LaMa/leader_net worker (WORKER_BASE_URL)"}},
                             "/api/imagebank/export-pptx": {"post": {"summary": "Export editable PowerPoint (.pptx) deck for an Image Bank plate"}},
                             "/api/imagebank/worksheet-svg": {"post": {"summary": "Render style-matched V2 Blank Worksheet SVG with collision-free boxes"}},
                             "/api/overview": {"get": {"summary": "Studio overview and activity log"}},
@@ -475,6 +476,16 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(200, get_audio_overview())
             elif path == "/api/ask/insights":
                 self._send_json(200, get_insights())
+            elif path == "/api/imagebank/worker-info":
+                import urllib.request as _ureq
+                base_url = os.environ.get("WORKER_BASE_URL", "").strip().rstrip("/")
+                if not base_url:
+                    self._send_json(200, {"configured": False, "status": "in-process-only", "note": "Set WORKER_BASE_URL to connect Claude image-bank-engine (lama.onnx + leader_net.onnx)."})
+                    return
+                req = _ureq.Request(f"{base_url}/api/info", method="GET")
+                with _ureq.urlopen(req, timeout=6) as resp:
+                    info = json.loads(resp.read().decode("utf-8"))
+                self._send_json(200, {"configured": True, "status": "connected", "worker_info": info})
             elif path == "/api/ask/quiz-me":
                 self._send_json(200, {"questions": generate_quiz_me()})
             else:

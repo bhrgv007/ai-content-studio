@@ -502,16 +502,30 @@ if __name__ == "__main__":
     with _ibzf.ZipFile(_io.BytesIO(pptx_bytes)) as zf:
         assert any(n.startswith("ppt/slides/slide") for n in zf.namelist())
 
-    # Multilingual translation with automatic RTL direction assignment
+    # Multilingual translation with automatic RTL direction assignment (offline termbase + LLM fallback)
+    from engines.image_bank_engine import lookup_termbase
+    assert lookup_termbase("Aorta", "Arabic") == "الأبهر"
+    assert lookup_termbase("Heart", "Hindi") == "हृदय"
+    assert lookup_termbase("Right Atrium", "Spanish") == "aurícula derecha"
+
+    tb_only = translate_iab_labels(
+        [{"id": "t1", "translations": {"en": {"text": "Aorta", "dir": "ltr"}}}],
+        "Arabic",
+        llm_config=None,  # zero API key required!
+    )
+    assert tb_only["model"] == "offline-termbase-132"
+    assert tb_only["annotations"][0]["translations"]["ar"]["text"] == "الأبهر"
+    assert tb_only["annotations"][0]["translations"]["ar"]["dir"] == "rtl"
+
     fake_tr = {
         "model": "openai/gpt-4o-mini",
         "base_url": "https://openrouter.ai/api/v1",
         "telemetry": {"latency_ms": 80, "total_tokens": 90},
-        "data": {"translations": [{"id": bundle["annotations"][0]["id"], "text": "الأبهر"}]},
+        "data": {"translations": [{"id": "u1", "text": "الأبهر"}]},
     }
     with mock.patch("engines.image_bank_engine.chat_json", return_value=fake_tr):
-        tr_res = translate_iab_labels(bundle["annotations"], "Arabic", llm_config={"api_key": "test"})
-    assert tr_res["annotations"][0]["translations"]["arabic"]["dir"] == "rtl"
-    print("DIAGRAM PIPELINE & INTERACTIVE IMAGE BANK PASS (multilingual scripts, 0% collisions, lossless SVG, PPTX, RTL)")
+        tr_res = translate_iab_labels([{"id": "u1", "translations": {"en": {"text": "CustomOrganX", "dir": "ltr"}}}], "Arabic", llm_config={"api_key": "test"})
+    assert tr_res["annotations"][0]["translations"]["ar"]["dir"] == "rtl"
+    print("DIAGRAM PIPELINE & INTERACTIVE IMAGE BANK PASS (multilingual scripts, 0% collisions, lossless SVG, PPTX, offline termbase + RTL)")
 
     print("ALL ENGINE TESTS PASSED")
